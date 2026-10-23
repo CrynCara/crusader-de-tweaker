@@ -35,6 +35,8 @@ namespace CrusaderDETweaker.Config.BepInEx.Systems.Handlers
 
                     int unitId = (int)args.ReturnValue;
                     int owner = args.PlayerOwnerId;
+                    if (unitId <= 0)
+                        return;   // the spawn failed (no free unit slot): nothing to remove
 
                     try
                     {

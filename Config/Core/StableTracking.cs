@@ -81,13 +81,15 @@ namespace CrusaderDETweaker.Config.Core
         /// Link one horse-requiring unit of the local player to the first free slot of any of
         /// their stables. No-op for unit types without RequiresHorse = true, non-local owners,
         /// units already occupying a slot (the game links natively hired EU cavalry itself), or
-        /// when no stable slot is free.
+        /// when no stable slot is free. Also a no-op for a spawn that failed: the game's spawn returns
+        /// unit id 0 when no unit slot is free (RVA 0x17FF25 -> 0x180015) and OnUnitCreate (Post) still
+        /// fires; GetOwner(0) logged a Script Extender error and warning for every such Knight.
         /// </summary>
         internal static void TryLinkUnitToStable(eChimps unitType, int unitId)
         {
             try
             {
-                if (!RequiresHorseProperty.HorseRequiringUnits.Contains(unitType))
+                if (unitId <= 0 || !RequiresHorseProperty.HorseRequiringUnits.Contains(unitType))
                     return;
 
                 int localPlayerId = Plugin.PlayerApi?.GetLocalPlayerId() ?? -1;
