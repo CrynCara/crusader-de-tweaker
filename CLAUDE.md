@@ -606,7 +606,8 @@ ISSUES SELFTEST-OWNLAUNCH-01: WORK_LOG claim, runner and install locks, memory a
 shcde-byzantine-mod CONVENTIONS.md section 10). Never add a direct game launch here again. The runner's
 `RunnerLib.ps1` `Get-TweakerTestEdits` holds the test values; keep it in sync with the constants in
 `Tests/HeadlessSelfTest*.cs` (tell the runner owner when they change). It tests the installed DLL and never deploys
-it. `-Only recruit` (two launches, GameActionHook Auto / Own) has no runner mode yet and is refused. Batch mode raises no menu map unload before the
+it. `-Only recruit` (two launches, GameActionHook Auto / Own) goes to the runner's `tools/selftest/run_t1_recruit.ps1`
+(PASS = both runs PASS with identical OUTCOME lines). Batch mode raises no menu map unload before the
 editor map, so the menu-path colour apply is called directly there. Extend it for new in-game features. Economy stages: `Tests/HeadlessSelfTest.Economy.cs` (partial class); `test_headless.ps1 -Only economy` runs just those (minutes, for iterating). The hidden game skips its intro video (`IntroSequence.forceSkipIntro` + `ForceStopVideo` before the editor map): a late intro end switches the game to the front end mid-run (2026-10-11, sim stopped at tick ~900); a `Director.stopSimThread` hook notes who stops the simulation. Engine stage: `-Only engines` (Tests/HeadlessSelfTest.Engines.cs).
 
 ### Checking Unit Categories

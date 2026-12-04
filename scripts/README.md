@@ -171,9 +171,10 @@ Parameters passed through: `-GamePath`, `-Only <stage>` (T1 `-TweakerOnly`), `-Q
 - `-Only pools`: building limit and sprite pool stages (thousands of units).
 - `-Only speed` (2.11.3): the Engineer speed stage (the runner writes Engineer Speed 8 in this mode only).
 - `-Quick`: only the unit limit / gameplay options stages.
-- `-Only recruit` is REFUSED: the recruit gate stage (2.11.12) needs two launches (CFG `[Compatibility]
-  GameActionHook = Auto`, then `= Own`, Knight MaxCount 5) and the shared runner has no such mode yet. Its last run
-  (selftest-20261127-143657, before the delegation) passed.
+- `-Only recruit` (Tweaker 2.11.13+) delegates to `tools/selftest/run_t1_recruit.ps1` instead (harness ba2274489): two
+  T1 runs, CFG `[Compatibility] GameActionHook = Auto` and then `= Own`, Knight MaxCount 5 (the runner writes both);
+  PASS needs both runs OVERALL PASS with identical, non-empty `OUTCOME` lines (`recruit-<stamp>.txt`; exit 0 PASS,
+  1 FAIL, 3 REFUSED). Needs `-WorkLogClaim`; no `-Detach` (the wrapper detaches its two runs itself).
 
 ### `check_game_running.ps1`
 Checks whether Stronghold Crusader DE is currently running. Exit 0 = running, Exit 1 = not.

@@ -22,14 +22,18 @@
 
     -Only <stage> runs one stage (T1 -TweakerOnly): economy, pools, engines, engage, speed (2.11.3+), skirmish (2.11.14+).
     -Quick runs only the unit limit / gameplay options stages (T1 -TweakerQuick).
-    -Only recruit is refused: the recruit gate stage (Tests/HeadlessSelfTest.Recruit.cs) needs two launches, CFG
-    [Compatibility] GameActionHook = Auto and then = Own, with Knight MaxCount 5, and T1 has no such mode yet.
+    -Only recruit (2.11.13+) hands the run to tools/selftest/run_t1_recruit.ps1 (harness ba2274489): two T1 runs with CFG
+    [Compatibility] GameActionHook = Auto and then = Own, Knight MaxCount 5 (Tests/HeadlessSelfTest.Recruit.cs); PASS needs
+    both runs OVERALL PASS with identical, non-empty OUTCOME lines (recruit-<stamp>.txt). It needs -WorkLogClaim and has no
+    -Detach (it detaches its two runs itself).
     Without -Only and -Quick: the full run (measured 908 s on the rig, run-20261204-120854).
 
 .EXAMPLE
     .\scripts\test_headless.ps1 -Only economy -WorkLogClaim "<claim>" -DryRun
 .EXAMPLE
     .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only skirmish -WorkLogClaim "<claim>" -Detach
+.EXAMPLE
+    .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only recruit -WorkLogClaim "<claim>"
 #>
 [CmdletBinding()]
 param(
@@ -45,17 +49,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-if ($Only -eq 'recruit') {
-    throw ('-Only recruit has no shared-runner mode yet: it needs two launches (CFG [Compatibility] GameActionHook = Auto, then = Own) ' +
-           'with Knight MaxCount 5. Its old direct game launch broke shcde-byzantine-mod CONVENTIONS.md section 10 and was removed ' +
-           '(ISSUES SELFTEST-OWNLAUNCH-01); ask the runner owner to add it to run_headless.ps1 -Scenario T1.')
-}
+$recruit = $Only -eq 'recruit'
 if ($Only -and $Quick) { throw '-Only and -Quick exclude each other.' }
+if ($recruit -and $Detach) { throw '-Only recruit has no -Detach: run_t1_recruit.ps1 detaches its two runs itself.' }
+if ($recruit -and -not $WorkLogClaim) { throw '-Only recruit needs -WorkLogClaim (run_t1_recruit.ps1 requires it).' }
 
-$runner = Join-Path ([IO.Path]::GetFullPath($ByzantineRepo)) 'tools\selftest\run_headless.ps1'
+$runnerName = if ($recruit) { 'run_t1_recruit.ps1' } else { 'run_headless.ps1' }
+$runner = Join-Path ([IO.Path]::GetFullPath($ByzantineRepo)) (Join-Path 'tools\selftest' $runnerName)
 if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) {
     throw ("The shared self-test runner was not found: $runner. This script only delegates to shcde-byzantine-mod " +
-           "tools/selftest/run_headless.ps1 -Scenario T1 (pass -ByzantineRepo <path>); it never starts the game itself.")
+           "tools/selftest/$runnerName (pass -ByzantineRepo <path>); it never starts the game itself.")
 }
 
 # Information only: the runner tests the installed DLL, which may differ from this checkout's Release build.
@@ -66,9 +69,12 @@ if ((Test-Path -LiteralPath $installed) -and (Test-Path -LiteralPath $built) -an
     Write-Warning "The installed CrusaderDETweaker.dll differs from bin\Release; the runner tests the installed one."
 }
 
-$arguments = @('-NoProfile', '-NonInteractive', '-File', $runner, '-Scenario', 'T1', '-GamePath', ([IO.Path]::GetFullPath($GamePath)))
-if ($Only) { $arguments += @('-TweakerOnly', $Only) }
-if ($Quick) { $arguments += '-TweakerQuick' }
+$arguments = @('-NoProfile', '-NonInteractive', '-File', $runner, '-GamePath', ([IO.Path]::GetFullPath($GamePath)))
+if (-not $recruit) {
+    $arguments += @('-Scenario', 'T1')
+    if ($Only) { $arguments += @('-TweakerOnly', $Only) }
+    if ($Quick) { $arguments += '-TweakerQuick' }
+}
 if ($TimeoutSeconds -gt 0) { $arguments += @('-TimeoutSeconds', [string]$TimeoutSeconds) }
 if ($WorkLogClaim) { $arguments += @('-WorkLogClaim', $WorkLogClaim) }
 if ($EvidenceRoot) { $arguments += @('-EvidenceRoot', $EvidenceRoot) }
