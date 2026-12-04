@@ -23,6 +23,9 @@
     checks its path, a Knight recruit over MaxCount 5 (refused) and a Ctrl recruit (trimmed to the room left, reservation
     matching); the runner then requires both runs' OUTCOME lines to be identical. Results: result-auto.txt, result-own.txt,
     LogOutput-auto.log, LogOutput-own.log.
+    -Only skirmish runs the full run without the pools, engines and economy stages (2.11.14): unit limit and gameplay
+    options, team colours, Speed table and Archer walk, Knight, Apothecary healing, Bedouin heal, lobby MaxCount,
+    Crossbowman guard and the Archer / Crossbowman range phases in the editor map, then the limits custom skirmish.
     -Quick (development) runs only the unit limit / gameplay options stages (editor map, then a real custom skirmish).
 
     Config handling: the whole BepInEx\config\CrusaderDETweaker folder is copied into the run folder
@@ -49,7 +52,7 @@
 param(
     [string]$GamePath = "C:\Program Files (x86)\Steam\steamapps\common\Stronghold Crusader Definitive Edition",
     [int]$TimeoutSeconds = 5400,
-    [ValidateSet('', 'economy', 'pools', 'engines', 'engage', 'speed', 'recruit')][string]$Only = '',
+    [ValidateSet('', 'economy', 'pools', 'engines', 'engage', 'speed', 'recruit', 'skirmish')][string]$Only = '',
     [switch]$Quick
 )
 $ErrorActionPreference = 'Stop'

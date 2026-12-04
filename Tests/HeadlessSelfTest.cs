@@ -302,7 +302,7 @@ namespace CrusaderDETweaker.Tests
                     {
                         if (!LimitsTick(now) || _done) return;
                         if (_quick) { Note("Quick run (-cdt-selftest-quick): only the limits stages run"); BeginLimitsSkirmish(); return; }
-                        if (_only == "economy") ContinueAfterPools(now);
+                        if (_only == "economy" || _only == "skirmish") ContinueAfterPools(now);   // skirmish: no pools (2.11.14)
                         else StartPools(now);   // building limit + sprite pool next (HeadlessSelfTest.Pools.cs)
                         return;
                     }
@@ -369,7 +369,13 @@ namespace CrusaderDETweaker.Tests
                         else StartEconomy(now);
                         return;
                     }
-                    if (_stage == 3) { if (SimStalled(now)) return; RangeTick(); if (_stage == EnginesStage) StartEngines(now); }
+                    if (_stage == 3)
+                    {
+                        if (SimStalled(now)) return;
+                        RangeTick();
+                        // -Only skirmish (2.11.14): no engines and no economy; the limits skirmish ends the run, as in the full run.
+                        if (_stage == EnginesStage) { if (_only == "skirmish") BeginLimitsSkirmish(); else StartEngines(now); }
+                    }
                     else if (_stage == 4) GuardTick(now);
                     else if (_stage > SkirmishStage && _stage < LimitsStage) SkirmishTick(now);
                     else if (_stage >= EconomyStage && _stage < SkirmishStage) EconomyTick(now);
