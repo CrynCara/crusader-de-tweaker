@@ -2,6 +2,7 @@
 
        - No change to what the mod does in a game (test code only; simulation version stays 3).
        - The limits custom skirmish of the self-test ended in defeat at tick 866 in rig run-20261204-132744 (2.11.14), before its ImprovedSpearman phases (4 SKIP); the same kind of defeat 40-50 ticks after the first phase was seen in 4 of 7 skirmishes on 2026-10-08 (noted in Tests/HeadlessSelfTestLimits.cs, cause not traced). In that run the first phase found no keep and no lord for player 1 (its placement note was missing). The test now logs every player's keeps (type, first tile, state) and lords (id, tile, health) at the skirmish start, at the first phase when player 1 has neither, and when the match ends, with the phase's own Spearman and enemy Pikeman, so the next run shows whether the test's spawns or the map / AI end it.
+       - Measured with this build (rig run-20261204-135441, SE 2.15.2; the run was ended by the rig's memory floor during the engines stage, before economy and the limits skirmish, so it holds no #31 or #33 lines): the lobby tab check from 2.11.15 passed (each list bound by path to the ViewModel's rows, 26 / 76) and SKIPped the row count; the lists' parent chain is "StackPanel > none" before and after the templates were applied (GitLab #32); 84 PASS / SKIP lines up to the engines stage, 0 FAIL.
 
 2.11.15 - Self-test corrections from the rig runs of 2.11.13 and 2.11.14; the self-test runs only through the shared runner (2026-12-04):
 
