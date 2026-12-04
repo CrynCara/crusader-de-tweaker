@@ -4,6 +4,7 @@ Updated for SHC DE v2.8.2 and Script Extender 2.14.0 or newer!
 
 [b]2.11.4 to 2.11.13: multiplayer fixes and APIShared (not yet tested in a two-PC match)[/b]
 [list]
+[*][b]Works with Script Extender 2.15[/b] (2.11.3 and older stop at the start of a game on Script Extender 2.15).
 [*][b]Works with APIShared's shared recruit hook[/b] (2.11.12): with Serpens66's APIShared installed, the recruit limits (MaxCount, RequiresHorse) register on its shared GameAction events instead of a second hook on the same game command; without it, nothing changes. CFG [Compatibility] GameActionHook = Own keeps the old hook. 2.11.13 makes the APIShared lookup reliable.
 [*][b]Everyone in a lobby needs the same Crusader DE Tweaker version[/b] (2.11.11): the Script Extender now refuses a player with another version or without the mod ("missing mods!").
 [*][b]Siege engine MaxCount[/b] (2.11.4): placing a siege tent (or a Mangonel / Ballista on a tower) over the cap is refused; in multiplayer a spawned engine is removed in every player's game, never in one only. Siege engines left the lobby MaxCount boxes until a two-PC test.
