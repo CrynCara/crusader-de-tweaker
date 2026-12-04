@@ -145,21 +145,35 @@ Launches Stronghold Crusader DE via Steam, forces windowed mode, waits for plugi
 kills the game. Shared with CrusaderDEHandicap's release pipeline (both mods load in the same session).
 
 ### `test_headless.ps1`
-Windowless in-game self-test of the INSTALLED build (deploy first; refuses if the game runs or Steam does not).
-Starts the game with `-batchmode -cdt-selftest <result>`; `Tests/HeadlessSelfTest.cs` builds a disposable
-editor map and checks team colours on the real palettes / UI tables and Speed above 6 on spawned units
-(Catapult 8, Siege Tower 1, two Archers walking 10 tiles at Speed 8 and 1). It writes test values into
-`BepInEx\config\CrusaderDETweaker\` and puts every file back byte for byte afterwards (created files are moved
-into the run folder). Evidence in `logs\selftest-<timestamp>\` (`overall.txt` = runner checks + the plugin's result).
-The game runs on a private desktop inside a kill-on-close job (`HiddenDesktopProcess.cs`, from CrusaderDEHandicap):
-no window can reach the user's screen, also from a detached shell; a visible window of the job's processes on the
-user's desktop, or a game MainWindowHandle, stops the run at once (runner check). One minute after the final result
-the runner ends the game if it has not quit. Stops only the process tree it started.
-It also checks the economy settings (Stockpile cost, worker `GoodYieldMultiplier`, skirmish starting troops);
-`-Only economy` runs the menu / colour / speed-table checks and the economy stages only (a few minutes).
-`-Only recruit` runs the recruit gate stage only (2.11.12, GitLab #17) and launches the game twice, with CFG `[Compatibility] GameActionHook = Auto` and then `= Own`: each run checks which path carries the gate (APIShared's GameActionEvents registration and no own hook, or the own hook), a Knight recruit over MaxCount 5 (refused) and a Ctrl recruit (trimmed to the room left, reservation matching); the runner requires both runs' `OUTCOME` lines to be identical (`result-auto.txt`, `result-own.txt`, `LogOutput-auto.log`, `LogOutput-own.log`).
-`-Only skirmish` (2.11.14) runs the full run without the pools, engines and economy stages: the unit limit and gameplay options, team colours, the Speed table and Archer walk, Knight, Apothecary healing, Bedouin heal, lobby MaxCount, the Crossbowman guard and the Archer / Crossbowman range phases in the editor map, then the limits custom skirmish (the full run's last stage). For runners with a one-hour cap that cannot fit the full run; its stage time limits (each one a hard FAIL) add up to at most about 97 minutes; the real time is not measured yet.
-`-Only engines` runs the siege engine range stage only (GitHub #5: first-shot distance of the five engines with the game's range, the 2.10.0 code and the fix, plus the Crossbowman EngageRange < AttackRange rungs; about 25 minutes).
+Windowless in-game self-test of the INSTALLED Tweaker (`Tests/HeadlessSelfTest*.cs`), run ONLY through the Byzantine
+project's shared silent runner: the script delegates to `shcde-byzantine-mod/tools/selftest/run_headless.ps1
+-Scenario T1` and never starts the game itself (2026-12-04, shcde-byzantine-mod ISSUES SELFTEST-OWNLAUNCH-01; the
+previous version launched the game on its own, outside the runner's WORK_LOG claim, runner and install locks, memory
+admission and Saves check of shcde-byzantine-mod CONVENTIONS.md section 10). It refuses when the Byzantine checkout is
+missing (`-ByzantineRepo <path>`, default `..\..\shcde-byzantine-mod` from `scripts\`).
+The runner writes the Tweaker's test values into its four config files right before the launch (`RunnerLib.ps1`
+`Get-TweakerTestEdits`, the values this script used to write: keep them in sync with `Tests/HeadlessSelfTest*.cs`),
+passes `-cdt-selftest <run>\cdt-result.txt`, maps the plugin's PASS / FAIL / SKIP and END lines into its verdict and
+puts the author's configs back. It tests the installed DLL and never deploys it (installing needs the author's go;
+the script warns when the installed DLL differs from `bin\Release`). Evidence: the runner's run folder
+(`shcde-byzantine-mod\_work\selftest\run-<stamp>`, or `-EvidenceRoot`): `overall.txt`, `cdt-result.txt`, `LogOutput.log`.
+Parameters passed through: `-GamePath`, `-Only <stage>` (T1 `-TweakerOnly`), `-Quick` (T1 `-TweakerQuick`),
+`-TimeoutSeconds` (0 = the runner's T1 default), `-WorkLogClaim`, `-EvidenceRoot`, `-DryRun`, `-Detach`.
+- Full run (no `-Only`): every stage; 908 s on the D: rig (run-20261204-120854, 2.11.13, SE 2.15.2).
+- `-Only economy`: menu / colour / speed-table checks and the economy stages (Stockpile cost, worker
+  `GoodYieldMultiplier` with the quarry and mill trips, skirmish starting troops).
+- `-Only skirmish` (2.11.14): the full run without the pools, engines and economy stages (unit limit and gameplay
+  options, team colours, Speed table and Archer walk, Knight, Apothecary healing, Bedouin heal, lobby MaxCount, the
+  Crossbowman guard and the Archer / Crossbowman range phases, then the limits custom skirmish). Its stage time limits
+  (each one a hard FAIL) add up to at most about 97 minutes; the real time is not measured yet.
+- `-Only engines`: siege engine first-shot distances (game range, the 2.10.0 code, the fix) and the Crossbowman
+  EngageRange < AttackRange rungs (GitHub #5). `-Only engage`: the idle-engine phases only.
+- `-Only pools`: building limit and sprite pool stages (thousands of units).
+- `-Only speed` (2.11.3): the Engineer speed stage (the runner writes Engineer Speed 8 in this mode only).
+- `-Quick`: only the unit limit / gameplay options stages.
+- `-Only recruit` is REFUSED: the recruit gate stage (2.11.12) needs two launches (CFG `[Compatibility]
+  GameActionHook = Auto`, then `= Own`, Knight MaxCount 5) and the shared runner has no such mode yet. Its last run
+  (selftest-20261127-143657, before the delegation) passed.
 
 ### `check_game_running.ps1`
 Checks whether Stronghold Crusader DE is currently running. Exit 0 = running, Exit 1 = not.

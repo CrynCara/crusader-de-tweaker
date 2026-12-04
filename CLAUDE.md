@@ -33,8 +33,8 @@
 - **Check the Script Extender version at the start of every task** (bug triage, tests, replies, ships): installed
   `<game>\BepInEx\plugins\000shcdese\info.json` `Version` vs the latest release
   (`https://gitlab.com/api/v4/projects/74440776/releases?per_page=1`). Say when it is behind; findings and test
-  results from an older SE must be re-checked on the latest. `test_headless.ps1` prints this and saves
-  `script-extender.txt` in the run folder. Installing a new SE into the shared game folder needs the owner's go.
+  results from an older SE must be re-checked on the latest. A self-test run's `overall.txt` (shared runner) names the SE
+  it ran on (AbiCheck and LibraryLoaded lines). Installing a new SE into the shared game folder needs the owner's go.
 - Keep the SE floor true: `Plugin.cs` `BepInDependency("000shcdese", "2.14.0")` + `info.json` MinimumVersion (and the guide,
   NEXUS_DESCRIPTION, workshop text, make_readme.ps1). Raise it when the code starts using a newer SE member: list the SE
   types / fields / methods the built DLL references (Mono.Cecil from BepInEx\core) and diff them against the SE release
@@ -596,11 +596,17 @@ CHANGELOG entry + install/uninstall header). Never hand-edit it; edit the guide 
 ### Testing in Game
 ```powershell
 .\scripts\launch_game.ps1                       # visible launch, waits for init, closes the game
-.\scripts\build.ps1 -Deploy; .\scripts\test_headless.ps1   # windowless in-game self-test (2.9.0+)
+.\scripts\test_headless.ps1 -Only economy -WorkLogClaim "<claim>" -DryRun   # windowless self-test via the shared runner
 ```
-`test_headless.ps1` + `Tests/HeadlessSelfTest.cs` (opt-in: only `-batchmode -cdt-selftest <result>` starts it)
-reach what the mock suites cannot: real palettes / UI tables and real units on a disposable editor map
-(pattern from shcde-naval-mod `runtime/test-headless.ps1`). Since 2.11.0 it starts the game on a private desktop inside a kill-on-close job (`scripts/HiddenDesktopProcess.cs`, ported from CrusaderDEHandicap): no window can reach the user's screen, so detached runs are safe; `overall.txt` in the run folder holds the runner checks (0 window hits, configs back byte for byte) above the plugin's result. Batch mode raises no menu map unload before the
+`Tests/HeadlessSelfTest.cs` (opt-in: only `-batchmode -cdt-selftest <result>` starts it) reaches what the mock suites
+cannot: real palettes / UI tables and real units on a disposable editor map. **The game is started only by the shared
+silent runner** `shcde-byzantine-mod/tools/selftest/run_headless.ps1 -Scenario T1` (`-TweakerOnly <stage>`,
+`-TweakerQuick`); `scripts/test_headless.ps1` just delegates to it and refuses without the Byzantine checkout (2026-12-04,
+ISSUES SELFTEST-OWNLAUNCH-01: WORK_LOG claim, runner and install locks, memory admission, private desktop, restore;
+shcde-byzantine-mod CONVENTIONS.md section 10). Never add a direct game launch here again. The runner's
+`RunnerLib.ps1` `Get-TweakerTestEdits` holds the test values; keep it in sync with the constants in
+`Tests/HeadlessSelfTest*.cs` (tell the runner owner when they change). It tests the installed DLL and never deploys
+it. `-Only recruit` (two launches, GameActionHook Auto / Own) has no runner mode yet and is refused. Batch mode raises no menu map unload before the
 editor map, so the menu-path colour apply is called directly there. Extend it for new in-game features. Economy stages: `Tests/HeadlessSelfTest.Economy.cs` (partial class); `test_headless.ps1 -Only economy` runs just those (minutes, for iterating). The hidden game skips its intro video (`IntroSequence.forceSkipIntro` + `ForceStopVideo` before the editor map): a late intro end switches the game to the front end mid-run (2026-10-11, sim stopped at tick ~900); a `Director.stopSimThread` hook notes who stops the simulation. Engine stage: `-Only engines` (Tests/HeadlessSelfTest.Engines.cs).
 
 ### Checking Unit Categories
