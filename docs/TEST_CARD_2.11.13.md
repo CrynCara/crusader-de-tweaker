@@ -19,6 +19,7 @@ real UI. Detailed per-version cards are in `docs/test-cards/`; this is the short
 
 | # | Do | Expected | If not |
 |---|----|----------|--------|
+| 0 | PC-A in the lobby: open the Crusader DE Tweaker tab | The unit and building MaxCount lists show their rows (26 units, 76 buildings) | Empty lists: the rig's windowless run showed 0 rows (run-20261204-120854, GitLab #32); send a screenshot and PC-A's log |
 | 1 | PC-B joins with an older Tweaker (2.11.12 or less), then with 2.11.13 | Older: "missing mods!", no join. 2.11.13: joins | Joins with the older one: NetworkMode 1 (2.11.11) did not reach the Script Extender's lobby check |
 | 2 | Look at PC-B's log after joining | `[ConfigSync] Applied the host's configs`, host version `2.11.13+sim2` | `REJECTED`: version or simulation-version check (2.11.9) |
 | 3 | Both: place 2 Catapult tents, then a 3rd | 3rd refused, no gold spent | 3rd accepted: siege placement block (2.11.4) |
