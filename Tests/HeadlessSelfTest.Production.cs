@@ -20,8 +20,10 @@
 //   player's flour must grow by the drop-off events of all millers in that time.
 //   With APIShared's code at the Miller's sites (2.11.14, GitLab #30) the Miller's multiplier goes to APIShared, whose
 //   profile is fixed for a whole map, so the mill runs only the third phase (the multiplier of the Units file, handed to
-//   APIShared at launch): the Miller must carry 1 x 3 flour (APIShared's rule: the flour output of 1 times the factor,
-//   no productivity bonus) and deliver all of it.
+//   APIShared at launch): the Miller must deliver 1 x 3 flour per trip (APIShared's rule: the flour output of 1 times the
+//   factor, no productivity bonus), counted by its drop-off events. Its carried count right after the wheat pickup is
+//   still the game's 1 (APIShared sets the output at the flour pickup; rig run-20261204-132327: carried 1, delivered 3),
+//   so the trip's largest carried count is only reported.
 //
 using System;
 using System.Collections.Generic;
@@ -45,7 +47,7 @@ namespace CrusaderDETweaker.Tests
 
         private sealed class Trip
         {
-            internal int Unit, Load = -1, Yield, Deposits, OthersDeposits, GoodBefore, Delta, StartTick, EndTick;
+            internal int Unit, Load = -1, MaxLoad, Yield, Deposits, OthersDeposits, GoodBefore, Delta, StartTick, EndTick;
             internal bool Done;
         }
 
@@ -164,6 +166,7 @@ namespace CrusaderDETweaker.Tests
                 {
                     int carried = ReadNativeUnitField16(t.Unit, 0x9E0);
                     if (t.Load < 0 && carried > 0) t.Load = carried;   // the count the game stored (the ox's load, the miller's wheat-time count)
+                    if (carried > t.MaxLoad) t.MaxLoad = carried;      // sampled, not every tick: information only
                     line.Deposits.TryGetValue(t.Unit, out int dep);
                     if (dep + t.Deposits > 0 && carried == 0)
                     {
@@ -173,7 +176,7 @@ namespace CrusaderDETweaker.Tests
                         t.EndTick = tick;
                         t.Done = true;
                         line.Trips[line.Phase] = t;
-                        line.Detail[line.Phase] = $"unit {t.Unit}: yield returned {t.Yield}, carried {t.Load}, delivered {t.Deposits} (drop-off events) in {t.EndTick - t.StartTick} ticks; " +
+                        line.Detail[line.Phase] = $"unit {t.Unit}: yield returned {t.Yield}, carried {t.Load} (largest seen {t.MaxLoad}), delivered {t.Deposits} (drop-off events) in {t.EndTick - t.StartTick} ticks; " +
                                                   $"player {line.Good} +{t.Delta} (drop-offs of other workers meanwhile {t.OthersDeposits})";
                         Note($"{line.Name} phase '{ProductionPhases[line.Phase]}': {line.Detail[line.Phase]}");
                         NextProductionPhase(line);
@@ -289,12 +292,13 @@ namespace CrusaderDETweaker.Tests
                 string skip = $"SKIP {line.Name} trip ({{0}}): no trip finished within {ProductionTicks} ticks of the setup";
                 if (!stone && _millViaApiShared)
                 {
-                    // APIShared: only the last phase ran; the Miller carries APIShared's output (1 x the factor) from the wheat pickup.
+                    // APIShared: only the last phase ran; the Miller delivers APIShared's output (1 x the factor) per trip. Its
+                    // count after the wheat pickup is still the game's 1, so the drop-off events are the measure.
                     int expected = (int)Math.Round(MillerYield);
                     if (fix == null) Note(string.Format(skip, ProductionPhases[2]));
                     else
-                        Check($"Mill, APIShared at {MillerYield:0.###}: the Miller carries {expected} flour (APIShared's output 1 x {MillerYield:0.###}) and delivers all of it",
-                            fix.Load == expected && fix.Deposits == fix.Load, line.Detail[2]);
+                        Check($"Mill, APIShared at {MillerYield:0.###}: one Miller trip delivers {expected} flour (APIShared's output 1 x {MillerYield:0.###})",
+                            fix.Deposits == expected, line.Detail[2]);
                     continue;
                 }
                 if (game == null) Note(string.Format(skip, ProductionPhases[0]));

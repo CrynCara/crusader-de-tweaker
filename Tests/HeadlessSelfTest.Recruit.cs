@@ -20,7 +20,7 @@
 //   The editor map has no Barracks, so a request the gate lets through reaches the game and recruits nothing; only the
 //   gate's decision is measured.
 //
-// IMPORTANT FOR AI AGENTS: keep RecruitKnightCap in sync with scripts/test_headless.ps1. The observer and the probe stay
+// IMPORTANT FOR AI AGENTS: keep RecruitKnightCap in sync with the shared runner (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits). The observer and the probe stay
 //   registered for the rest of the (test) process: APIShared registrations have process lifetime.
 //
 using System;
@@ -36,7 +36,7 @@ namespace CrusaderDETweaker.Tests
 {
     internal sealed partial class HeadlessSelfTest
     {
-        // Written into the Units file by scripts/test_headless.ps1 (-Only recruit).
+        // Written into the Units file by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) (-Only recruit).
         internal const int RecruitKnightCap = 5;
         private const int RecruitStage = 300, RecruitSpawned = 5, RecruitKept = 2, RecruitX = 420, RecruitY = 420;
         private const string ObserverOwner = "CrusaderDETweaker.SelfTest", ObserverId = "RecruitObserver";

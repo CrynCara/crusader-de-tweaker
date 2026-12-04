@@ -5,7 +5,7 @@
 //
 // WHAT IT DOES:
 //   A. Editor map, first in the run (LimitsStage): the game's 3000 and both master switches off on a new map (the game's
-//      reset behind GitLab #1); the GameplaySettings file (LimitConfigured, written by scripts/test_headless.ps1) applied
+//      reset behind GitLab #1); the GameplaySettings file (LimitConfigured, written by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits)) applied
 //      through the session-start path; the pool still there after LimitTicks ticks and the per-player limits the game
 //      recomputes every tick (0xCBD90) following it (mode 0: both = pool); -1 and map unload putting 3000 back; spawning
 //      stopping exactly at a small pool.
@@ -31,7 +31,7 @@
 // that reads it in memory and must match the RVA, otherwise that check is skipped with a note.
 //
 // IMPORTANT FOR AI AGENTS:
-// - Keep LimitConfigured in sync with scripts/test_headless.ps1 (["Army Size"] UnitLimit = 4000; ["Gameplay Options"]
+// - Keep LimitConfigured in sync with the shared runner (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits) (["Army Size"] UnitLimit = 4000; ["Gameplay Options"]
 //   ImprovedSpearman = true with both master switches false, so the raise under test is the mod's own).
 // - A check that cannot be measured is a "SKIP" note, never a PASS.
 //

@@ -209,7 +209,7 @@ namespace CrusaderDETweaker
                 // surfaces a regression immediately in the log if core logic ever breaks.
                 CrusaderDETweaker.Tests.CoreTestRunner.RunAllTests();
 
-                // In-game integration test, only when launched by scripts/test_headless.ps1
+                // In-game integration test, only when the shared self-test runner starts the game with -cdt-selftest (scripts/test_headless.ps1 delegates to it)
                 // (-batchmode -cdt-selftest <result>); a normal launch returns immediately.
                 CrusaderDETweaker.Tests.HeadlessSelfTest.StartIfRequested();
 

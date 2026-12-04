@@ -21,7 +21,7 @@
 //   - Everything is put back to the lobby values the player had (SE persists them in the plugin folder).
 //   The UI itself cannot be seen in a windowless run, and host -> client delivery needs two machines.
 //
-// IMPORTANT FOR AI AGENTS: keep FileMacemanCap in sync with scripts/test_headless.ps1.
+// IMPORTANT FOR AI AGENTS: keep FileMacemanCap in sync with the shared runner (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits).
 //
 using System;
 using System.Collections.Generic;
@@ -38,7 +38,7 @@ namespace CrusaderDETweaker.Tests
 {
     internal sealed partial class HeadlessSelfTest
     {
-        // Written into the Units file by scripts/test_headless.ps1 ([CHIMP_TYPE_MACEMAN] MaxCount).
+        // Written into the Units file by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) ([CHIMP_TYPE_MACEMAN] MaxCount).
         internal const int FileMacemanCap = 1;
         private const int CapX = 430, CapY = 390, WellX = 440, WellY = 370, WellX2 = 446, CapSettleTicks = 5;
 
@@ -76,6 +76,36 @@ namespace CrusaderDETweaker.Tests
                              $"fixed rule {Config.BepInEx.Systems.Handlers.UnitCapHandler.CountPlayerUnitsOfType(_capLocal, type)}");
         }
 
+        private static bool ListsMatch(Noesis.ItemsControl units, Noesis.ItemsControl buildings, ConfigSyncLobbySettings vm) =>
+            units != null && buildings != null && units.Items.Count == vm.UnitMaxCounts.Count && buildings.Items.Count == vm.BuildingMaxCounts.Count;
+
+        /// <summary>The path of the list's ItemsSource binding as the XAML declares it (null without a binding).</summary>
+        private static string BindingPath(Noesis.ItemsControl list) =>
+            list == null ? null : Noesis.BindingOperations.GetBinding(list, Noesis.ItemsControl.ItemsSourceProperty)?.Path?.Path;
+
+        /// <summary>Visual parents of an element up to the root ("StackPanel > ScrollViewer > Grid"), with "| none" where it ends.</summary>
+        private static string ParentChain(Noesis.DependencyObject element)
+        {
+            var names = new List<string>();
+            Noesis.DependencyObject d = element;
+            for (int i = 0; i < 8; i++)
+            {
+                d = Noesis.VisualTreeHelper.GetParent(d);
+                if (d == null) { names.Add("none"); break; }
+                names.Add(d.GetType().Name);
+            }
+            return string.Join(" > ", names);
+        }
+
+        /// <summary>Applies the templates of a detached element tree (so a ScrollViewer's content joins the tree).</summary>
+        private static void ApplyTemplates(Noesis.DependencyObject d, int depth)
+        {
+            if (d == null || depth > 16) return;
+            (d as Noesis.FrameworkElement)?.ApplyTemplate();
+            int n = Noesis.VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) ApplyTemplates(Noesis.VisualTreeHelper.GetChild(d, i), depth + 1);
+        }
+
         /// <summary>One list's state for the lobby tab diagnostics: items, DataContext, ItemsSource and its binding.</summary>
         private static string ListState(string name, Noesis.ItemsControl list, int vmCount, object vm)
         {
@@ -107,26 +137,51 @@ namespace CrusaderDETweaker.Tests
             }
             var unitList = entry.View.FindName("CDT_UnitMaxCounts") as Noesis.ItemsControl;
             var buildingList = entry.View.FindName("CDT_BuildingMaxCounts") as Noesis.ItemsControl;
-            // Rig run-20261204-120854 (SE 2.15.2, APIShared 0.84.0): both lists had 0 items while the ViewModel
-            // had 26 / 76. Diagnose before judging: where the DataContext points, whether the ItemsSource binding resolved, and
-            // whether the view is in a visual tree (a view that is never shown may not have evaluated its bindings yet).
+            // GitLab #32. Rig runs 20261204-120854 / -132744 (SE 2.15.2, APIShared 0.84.0): both lists had 0 items; the view's
+            // DataContext was the ViewModel, but the view had no parent (never shown in a windowless run) and the lists had
+            // no DataContext and no ItemsSource. Likely cause (the parent chain below confirms or refutes it): the lists sit in the
+            // ScrollViewer's content, which joins the view's tree only when the ScrollViewer's template is applied, so nothing
+            // passes the DataContext down. Per run: the chain, then (detached only) the templates applied by the test, then the
+            // bindings themselves. No Measure / Arrange on the detached view (native layout without a View is not needed here).
+            bool attached = Noesis.VisualTreeHelper.GetParent(entry.View) != null;
             string before = ListState("unit list", unitList, vm.UnitMaxCounts.Count, vm) + "; " + ListState("building list", buildingList, vm.BuildingMaxCounts.Count, vm);
-            bool refreshed = false;
-            foreach (var list in new[] { unitList, buildingList })
-                if (list != null && list.Items.Count == 0)
+            string chain = unitList == null ? "-" : ParentChain(unitList);
+            bool laidOut = false;
+            string layoutNote = "";
+            if (!attached && !ListsMatch(unitList, buildingList, vm))
+            {
+                try
                 {
-                    list.GetBindingExpression(Noesis.ItemsControl.ItemsSourceProperty)?.UpdateTarget();
-                    refreshed = true;
+                    ApplyTemplates(entry.View, 0);
+                    foreach (var list in new[] { unitList, buildingList }) list?.GetBindingExpression(Noesis.ItemsControl.ItemsSourceProperty)?.UpdateTarget();
+                    laidOut = true;
                 }
+                catch (Exception ex) { layoutNote = $"; applying the detached view's templates failed: {ex.GetType().Name}: {ex.Message}"; }
+            }
             Note($"Lobby tab: view {entry.View.GetType().Name}, view DataContext is the ViewModel: {ReferenceEquals(entry.View.DataContext, vm)}, " +
-                 $"view parent {(Noesis.VisualTreeHelper.GetParent(entry.View) == null ? "none (not in a visual tree)" : Noesis.VisualTreeHelper.GetParent(entry.View).GetType().Name)}; {before}" +
-                 (refreshed ? "; after UpdateTarget on the ItemsSource binding: " + ListState("unit list", unitList, vm.UnitMaxCounts.Count, vm) + "; " +
-                              ListState("building list", buildingList, vm.BuildingMaxCounts.Count, vm) : ""));
-            Check("Lobby tab shows the MaxCount lists (XAML loaded, bound to the ViewModel)" + (refreshed ? " (binding evaluated on request: the view is not shown in a windowless run)" : ""),
-                unitList != null && buildingList != null && unitList.Items.Count == vm.UnitMaxCounts.Count && buildingList.Items.Count == vm.BuildingMaxCounts.Count
-                && vm.UnitMaxCounts.Count == LobbyMaxCounts.UnitTypes.Length,
-                $"unit list {(unitList == null ? "missing" : unitList.Items.Count + " items")} (ViewModel {vm.UnitMaxCounts.Count}), " +
-                $"building list {(buildingList == null ? "missing" : buildingList.Items.Count + " items")} (ViewModel {vm.BuildingMaxCounts.Count})");
+                 $"view parent {(attached ? Noesis.VisualTreeHelper.GetParent(entry.View).GetType().Name : "none (not in a visual tree)")}; unit list's parents: {chain}; {before}" +
+                 (laidOut ? "; after the test applied the detached view's templates: " + ListState("unit list", unitList, vm.UnitMaxCounts.Count, vm) + "; " +
+                            ListState("building list", buildingList, vm.BuildingMaxCounts.Count, vm) + "; unit list's parents: " + ParentChain(unitList) : "") + layoutNote);
+            if (attached || ListsMatch(unitList, buildingList, vm))
+            {
+                Check("Lobby tab shows the MaxCount lists (XAML loaded, bound to the ViewModel)" + (laidOut ? " (detached view: the test applied its templates)" : ""),
+                    ListsMatch(unitList, buildingList, vm) && vm.UnitMaxCounts.Count == LobbyMaxCounts.UnitTypes.Length,
+                    $"unit list {(unitList == null ? "missing" : unitList.Items.Count + " items")} (ViewModel {vm.UnitMaxCounts.Count}), " +
+                    $"building list {(buildingList == null ? "missing" : buildingList.Items.Count + " items")} (ViewModel {vm.BuildingMaxCounts.Count})");
+            }
+            else
+            {
+                // Detached and still empty: judge what the XAML declares (each list bound by path to the ViewModel's list, which
+                // holds every row); the shown tab is the author's test card (TEST_CARD_2.11.13 step 0).
+                string unitPath = BindingPath(unitList), buildingPath = BindingPath(buildingList);
+                Check("Lobby tab XAML binds the MaxCount lists to the ViewModel's rows (UnitMaxCounts / BuildingMaxCounts)",
+                    unitPath == nameof(vm.UnitMaxCounts) && buildingPath == nameof(vm.BuildingMaxCounts) && vm.UnitMaxCounts.Count == LobbyMaxCounts.UnitTypes.Length
+                    && vm.BuildingMaxCounts.Count > 0,
+                    $"unit list ItemsSource path '{unitPath}' (ViewModel {vm.UnitMaxCounts.Count} rows, {LobbyMaxCounts.UnitTypes.Length} unit types), " +
+                    $"building list path '{buildingPath}' (ViewModel {vm.BuildingMaxCounts.Count} rows)");
+                Note("SKIP Lobby tab shows the MaxCount rows: the view is not in a visual tree in a windowless run, so its lists get no DataContext " +
+                     $"(GitLab #32); unit list {(unitList == null ? "missing" : unitList.Items.Count + " items")}, building list {(buildingList == null ? "missing" : buildingList.Items.Count + " items")}");
+            }
 
             _capOwnValues = vm.MaxCounts;
             _capLocal = Plugin.PlayerApi?.GetLocalPlayerId() ?? 1;

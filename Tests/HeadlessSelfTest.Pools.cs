@@ -54,7 +54,7 @@ namespace CrusaderDETweaker.Tests
     internal sealed partial class HeadlessSelfTest
     {
         private const int PoolsStage = 100;
-        internal const int BuildingLimitConfigured = 32000;   // ["Building Limit"] BuildingLimit, written by scripts/test_headless.ps1
+        internal const int BuildingLimitConfigured = 32000;   // ["Building Limit"] BuildingLimit, written by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits)
         // The editor map is 160 x 160 tiles, game coordinates 320-479 (GameMap.mapGameTileToTilemapCoord: (800 - size) / 2).
         // The click tile is outside the 160-tile editor map (game coordinates 320-479): the build an accepted click queues fails
         // its own tile check (a Well placed by a click crashed the windowless game). No keep for player 3: with one, the range

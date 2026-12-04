@@ -2,7 +2,7 @@
 //
 // PURPOSE: Opt-in in-game integration test for features the on-load suites cannot reach (they use mocks):
 //          team colours on the real game palettes / UI tables, and Speed values above the Script
-//          Extender's 6 on real units. Started only by scripts/test_headless.ps1:
+//          Extender's 6 on real units. Started only by the shared runner (scripts/test_headless.ps1 delegates to it):
 //            Stronghold Crusader Definitive Edition.exe -batchmode ... -cdt-selftest "<result.txt>"
 //          Without that flag (every normal launch) Create() returns at once and nothing runs.
 //
@@ -50,7 +50,7 @@
 //   7. Writes PASS / FAIL + details to the result file and quits.
 //
 // IMPORTANT FOR AI AGENTS:
-// - Keep the constants in sync with scripts/test_headless.ps1, which writes them into the configs.
+// - Keep the constants in sync with the shared runner, which writes them into the configs (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits).
 // - Native calls are made under EngineInterface.threadLock (the game's own simulation lock), the
 //   pattern of shcde-naval-mod's HeadlessMovementTest.
 //
@@ -75,13 +75,13 @@ namespace CrusaderDETweaker.Tests
         internal const string QuickFlag = "-cdt-selftest-quick";
         private readonly bool _quick = Array.IndexOf(Environment.GetCommandLineArgs(), QuickFlag) >= 0;
 
-        // Written into the configs by scripts/test_headless.ps1.
+        // Written into the configs by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits).
         internal const int CatapultSpeed = 8, SiegeTowerSpeed = 1, ArcherSpeed = 8, FastArcherSpeed = 1;
         private static readonly Color RedOverride = new Color(0f, 1f, 0f);    // Red = [0, 255, 0]
         private static readonly Color BlueOverride = new Color(1f, 0f, 1f);   // Blue = "#FF00FF"
         private const int WalkTiles = 10;
 
-        // Archer ranges written by scripts/test_headless.ps1 (tiles; the game's AttackRange is 54, engage 50).
+        // Archer ranges written by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) (tiles; the game's AttackRange is 54, engage 50).
         internal const int XbowAttackRange = 80, XbowEngageRange = 80;
         private static readonly int[] RangeLadder = { 96, 84, 72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 16 };
         private const int TicksPerRung = 400, DamageWaitTicks = 300, RangeShooterX = 340, RangeY = 400;

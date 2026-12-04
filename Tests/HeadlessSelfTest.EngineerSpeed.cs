@@ -40,7 +40,7 @@ namespace CrusaderDETweaker.Tests
 {
     internal sealed partial class HeadlessSelfTest
     {
-        // Written into the Units file by scripts/test_headless.ps1 (-Only speed).
+        // Written into the Units file by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) (-Only speed).
         internal const int EngineerSpeed = 8, FastEngineerSpeed = 1;
         private const int EngineerSpeedStage = 200, EngineerWalkLimitTicks = 1500;
         private const int StructToRecord = 0x65C;   // SE GameUnit* = game unit record + 0x65C
