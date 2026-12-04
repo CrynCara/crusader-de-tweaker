@@ -76,6 +76,16 @@ namespace CrusaderDETweaker.Tests
                              $"fixed rule {Config.BepInEx.Systems.Handlers.UnitCapHandler.CountPlayerUnitsOfType(_capLocal, type)}");
         }
 
+        /// <summary>One list's state for the lobby tab diagnostics: items, DataContext, ItemsSource and its binding.</summary>
+        private static string ListState(string name, Noesis.ItemsControl list, int vmCount, object vm)
+        {
+            if (list == null) return name + " missing";
+            var expr = list.GetBindingExpression(Noesis.ItemsControl.ItemsSourceProperty);
+            int sourceCount = list.ItemsSource is System.Collections.IEnumerable e ? e.Cast<object>().Count() : -1;
+            return $"{name} {list.Items.Count} items (ViewModel {vmCount}), DataContext is the ViewModel {ReferenceEquals(list.DataContext, vm)}, " +
+                   $"ItemsSource {(list.ItemsSource == null ? "null" : sourceCount + " entries")}, binding {(expr == null ? "none" : "resolved source is the ViewModel " + ReferenceEquals(expr.ResolvedSource, vm))}";
+        }
+
         private string CapSpawned(eChimps type) =>
             string.Join(", ", _capUnits.Where(id => GameUnitManagerAPI.Instance.GetType(id) == type).Select(id => $"{id} {State(id)}"));
 
@@ -97,7 +107,22 @@ namespace CrusaderDETweaker.Tests
             }
             var unitList = entry.View.FindName("CDT_UnitMaxCounts") as Noesis.ItemsControl;
             var buildingList = entry.View.FindName("CDT_BuildingMaxCounts") as Noesis.ItemsControl;
-            Check("Lobby tab shows the MaxCount lists (XAML loaded, bound to the ViewModel)",
+            // Rig run-20261204-120854 (SE 2.15.2, APIShared 0.84.0): both lists had 0 items while the ViewModel
+            // had 26 / 76. Diagnose before judging: where the DataContext points, whether the ItemsSource binding resolved, and
+            // whether the view is in a visual tree (a view that is never shown may not have evaluated its bindings yet).
+            string before = ListState("unit list", unitList, vm.UnitMaxCounts.Count, vm) + "; " + ListState("building list", buildingList, vm.BuildingMaxCounts.Count, vm);
+            bool refreshed = false;
+            foreach (var list in new[] { unitList, buildingList })
+                if (list != null && list.Items.Count == 0)
+                {
+                    list.GetBindingExpression(Noesis.ItemsControl.ItemsSourceProperty)?.UpdateTarget();
+                    refreshed = true;
+                }
+            Note($"Lobby tab: view {entry.View.GetType().Name}, view DataContext is the ViewModel: {ReferenceEquals(entry.View.DataContext, vm)}, " +
+                 $"view parent {(Noesis.VisualTreeHelper.GetParent(entry.View) == null ? "none (not in a visual tree)" : Noesis.VisualTreeHelper.GetParent(entry.View).GetType().Name)}; {before}" +
+                 (refreshed ? "; after UpdateTarget on the ItemsSource binding: " + ListState("unit list", unitList, vm.UnitMaxCounts.Count, vm) + "; " +
+                              ListState("building list", buildingList, vm.BuildingMaxCounts.Count, vm) : ""));
+            Check("Lobby tab shows the MaxCount lists (XAML loaded, bound to the ViewModel)" + (refreshed ? " (binding evaluated on request: the view is not shown in a windowless run)" : ""),
                 unitList != null && buildingList != null && unitList.Items.Count == vm.UnitMaxCounts.Count && buildingList.Items.Count == vm.BuildingMaxCounts.Count
                 && vm.UnitMaxCounts.Count == LobbyMaxCounts.UnitTypes.Length,
                 $"unit list {(unitList == null ? "missing" : unitList.Items.Count + " items")} (ViewModel {vm.UnitMaxCounts.Count}), " +

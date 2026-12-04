@@ -812,8 +812,14 @@ namespace CrusaderDETweaker.Tests
             {
                 if (t != eChimps.CHIMP_TYPE_XBOWMAN) EngageDistancePatch.SetEngageTiles(t, GuardEngageRange);
                 EngageDistancePatch.TryGetCurrentWorld(t, out int now);
-                Check($"{t} EngageRange {GuardEngageRange} in effect", now == GuardEngageRange * UnitRangesWorld,
-                    $"engage distance {now} world units; constants {EngageDistancePatch.Describe(t)}");
+                // A siege engine aims on its own at most as far as it fires: its EngageRange is clamped to the AttackRange in
+                // effect (EngageDistancePatch, 2.11.2). The Arabian Ballista's game AttackRange is 54, so 80 gives 54 x 8 = 432.
+                bool engine = Array.IndexOf(EngineRangePatch.Engines, t) >= 0;
+                int attackTiles = units.GetUnitAttackRange(t);
+                int wantTiles = engine && attackTiles > 0 ? Math.Min(GuardEngageRange, attackTiles) : GuardEngageRange;
+                Check($"{t} EngageRange {GuardEngageRange} in effect" + (engine ? $" (an engine: at most its AttackRange {attackTiles})" : ""),
+                    now == wantTiles * UnitRangesWorld,
+                    $"engage distance {now} world units (want {wantTiles} tiles = {wantTiles * UnitRangesWorld}); constants {EngageDistancePatch.Describe(t)}");
                 _guardSpawned.Add(Spawn(t, RangeShooterX, y));
                 _guardSpawned.Add(Spawn(RangeTarget, RangeShooterX + 16, y, owner: 2));
                 y += 12;
