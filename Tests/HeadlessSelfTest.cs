@@ -254,6 +254,7 @@ namespace CrusaderDETweaker.Tests
                     vm.InitNewScene(global::Enums.SceneIDS.MapEditor);
                     global::EditorDirector.instance.createNewMap(160, global::Enums.GameModes.BUILD, false, false);
                     Note("Created a disposable editor map (not saved)");
+                    WatchKeepPlacements();   // GitLab #31 / #33: every validated keep placement from here on (HeadlessSelfTest.Placement.cs)
                     _stage = 1; _next = now + 2;
                     return;
                 }

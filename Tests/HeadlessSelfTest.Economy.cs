@@ -170,6 +170,7 @@ namespace CrusaderDETweaker.Tests
                 $"wood {wood}, stone {stone}, iron {iron}, pitch {pitch}, gold {gold}");
 
             Note($"Game type {GamePlayerManagerAPI.Instance.GetCurrentGameTypeMode()} (the map editor's: DLL_PreInitMap_Editor writes 1 at RVA 0x85EFB)");
+            ClearPlacementReason();   // GitLab #31: -1 in the validator's reason field, so a refusal names its rule (Placement.cs)
             int keep = Prefab(eMappers.MAPPER_KEEP1, KeepX, KeepY, 7, eStructs.STRUCT_KEEP_ONE, free: true, bypass: false);
             if (keep <= 0)
             {
@@ -193,7 +194,7 @@ namespace CrusaderDETweaker.Tests
             var tiles = GameTileManagerAPI.Instance.TileManager;
             var parts = new List<string>
             {
-                $"placement flags: blocked {tiles.IsPlacementBlocked}, override in use {tiles.UsePlacementBlockedOverride} (value {tiles.PlacementBlockedOverrideValue})",
+                $"placement flags: blocked {tiles.IsPlacementBlocked}, override in use {tiles.UsePlacementBlockedOverride} (value {tiles.PlacementBlockedOverrideValue}); validator {PlacementVerdict()}",
                 $"building limit code constant {BuildingLimit.Current()} (game {BuildingLimit.GameValue}), game type {GamePlayerManagerAPI.Instance.GetCurrentGameTypeMode()}",
             };
             var all = GameBuildingManagerAPI.Instance.GetBuildingsAsSpan();

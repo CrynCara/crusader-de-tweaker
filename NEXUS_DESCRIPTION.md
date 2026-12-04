@@ -1,4 +1,4 @@
-Version 2.11.16
+Version 2.11.17
 
 Updated for SHC DE v2.8.2 and Script Extender 2.14.0 or newer!
 

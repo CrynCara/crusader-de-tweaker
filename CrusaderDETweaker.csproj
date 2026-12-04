@@ -244,6 +244,7 @@
     <Compile Include="Tests\HeadlessSelfTest.Healing.cs" />
     <Compile Include="Tests\HeadlessSelfTest.LobbyCaps.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Economy.cs" />
+    <Compile Include="Tests\HeadlessSelfTest.Placement.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Production.cs" />
     <Compile Include="Tests\HeadlessSelfTestLimits.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Pools.cs" />
