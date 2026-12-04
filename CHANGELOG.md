@@ -1,3 +1,8 @@
+2.11.16 - Self-test: who has a keep and a lord in the limits skirmish (GitLab #33) (2026-12-04):
+
+       - No change to what the mod does in a game (test code only; simulation version stays 3).
+       - The limits custom skirmish of the self-test ended in defeat at tick 866 in rig run-20261204-132744 (2.11.14), before its ImprovedSpearman phases (4 SKIP); the same kind of defeat 40-50 ticks after the first phase was seen in 4 of 7 skirmishes on 2026-10-08 (noted in Tests/HeadlessSelfTestLimits.cs, cause not traced). In that run the first phase found no keep and no lord for player 1 (its placement note was missing). The test now logs every player's keeps (type, first tile, state) and lords (id, tile, health) at the skirmish start, at the first phase when player 1 has neither, and when the match ends, with the phase's own Spearman and enemy Pikeman, so the next run shows whether the test's spawns or the map / AI end it.
+
 2.11.15 - Self-test corrections from the rig runs of 2.11.13 and 2.11.14; the self-test runs only through the shared runner (2026-12-04):
 
        - No change to what the mod does in a game (test code, scripts and docs only; simulation version stays 3).
