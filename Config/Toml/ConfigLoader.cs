@@ -127,6 +127,8 @@ namespace CrusaderDETweaker.Config.Toml
                 BepInExConfigManager.ReapplyTemplateMultipliers
             });
             Plugin.Logger.LogInfo($"[TemplateConfig] Done ({reason}): {restored} cells were reset to game values first{(failed > 0 ? $", {failed} FAILED" : "")}.");
+            // The Miller's GoodYieldMultiplier for APIShared (2.11.14): once per re-apply, only when it changed.
+            global::CrusaderDETweaker.Config.Core.APISharedMillerOutput.Commit(reason);
         }
 
         /// <summary>

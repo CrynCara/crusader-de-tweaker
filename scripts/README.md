@@ -167,6 +167,13 @@ Used by `deploy.ps1`.
 ### `test_initialization_order.ps1`
 Verifies config system initialization order (BepInEx cfg before TOML, damage matrix before property handlers).
 
+### `check_apishared_capability.ps1`
+Offline, no game: checks a built `CrusaderDETweaker.dll` against one APIShared DLL for both soft dependencies, the
+recruit gate's GameActionEvents adapter (2.11.12) and the Miller's worker production profile (2.11.14, which it also
+builds for factors 3 and 1.25). Reflection only: nothing is registered or written. Run with Windows PowerShell 5.1:
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\check_apishared_capability.ps1 -PluginDir <build dir> -APISharedDll <path>\APIShared.dll`.
+Exit 0 when every check passes.
+
 ---
 
 ### `nexus/`

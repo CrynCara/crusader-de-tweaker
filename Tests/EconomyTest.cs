@@ -8,6 +8,9 @@
 // - GoodYield.Scale: whole multipliers, fractional multipliers carried over trips (1.25 on 3 = 3, 4, 4, 4), halves,
 //   the 16-bit clamp, the game's multiplier and a zero base left untouched
 // - GoodYield quarry rules: a yield call for a Quarry Ox uses the Quarry Grunt's multiplier; the ox's load is at least 8
+// - Miller path (2.11.14, GitLab #30): the own code patch whenever the game's bytes are there, APIShared's worker
+//   production when APIShared's code is there and the registration succeeded, else none; the factor handed over
+//   (1 = no profile); an assembly without APIShared's types is refused with the missing names
 // - Starting troops: parsing (counts, -1, clamp, unknown keys, wrong types, ApplyToAI), the slot list (no unread
 //   slot, no duplicates) and the OnStartMap Post decision (queue rebuilt, custom skirmish only, start option 1-3)
 //
@@ -40,6 +43,9 @@ namespace CrusaderDETweaker.Tests
             Test_Yield_Clamp();
             Test_Yield_GameAndZeroUntouched();
             Test_Yield_QuarryOx();
+            Test_Yield_MillerPath();
+            Test_Yield_MillerFactor();
+            Test_Yield_MillerApiCapability();
             Test_Troops_Parse();
             Test_Troops_ParseProblems();
             Test_Troops_Slots();
@@ -104,6 +110,33 @@ namespace CrusaderDETweaker.Tests
             long other = GoodYield.ClampReturn(eChimps.CHIMP_TYPE_HUNTER, 4), big = GoodYield.ClampReturn(eChimps.CHIMP_TYPE_QUARRY_OX, 40000);
             Check("Yield_QuarryOx", owner && oxLow == GoodYield.OxDepartLoad && oxHigh == 24 && other == 4 && big == GoodYield.MaxAmount,
                 $"owner {owner}, ox 4 -> {oxLow}, ox 24 -> {oxHigh}, hunter 4 -> {other}, ox 40000 -> {big}");
+        }
+
+        private static void Test_Yield_MillerPath()
+        {
+            bool ok = GoodYield.ChooseMillerPath(true, false) == GoodYield.MillerPath.OwnPatch
+                      && GoodYield.ChooseMillerPath(true, true) == GoodYield.MillerPath.OwnPatch
+                      && GoodYield.ChooseMillerPath(false, true) == GoodYield.MillerPath.APIShared
+                      && GoodYield.ChooseMillerPath(false, false) == GoodYield.MillerPath.None;
+            Check("Yield_MillerPath", ok,
+                $"own+none {GoodYield.ChooseMillerPath(true, false)}, own+api {GoodYield.ChooseMillerPath(true, true)}, " +
+                $"changed+api {GoodYield.ChooseMillerPath(false, true)}, changed+none {GoodYield.ChooseMillerPath(false, false)}");
+        }
+
+        private static void Test_Yield_MillerFactor()
+        {
+            decimal? game = APISharedMillerOutput.DesiredFactor(1000), three = APISharedMillerOutput.DesiredFactor(3000);
+            decimal? quarter = APISharedMillerOutput.DesiredFactor(1250), zero = APISharedMillerOutput.DesiredFactor(0);
+            decimal? third = APISharedMillerOutput.DesiredFactor(333);
+            Check("Yield_MillerFactor", game == null && three == 3m && quarter == 1.25m && zero == 0m && third == 0.333m,
+                $"1000 -> {game?.ToString() ?? "none"}, 3000 -> {three}, 1250 -> {quarter}, 0 -> {zero}, 333 -> {third}");
+        }
+
+        private static void Test_Yield_MillerApiCapability()
+        {
+            bool refused = !APISharedMillerOutput.CheckCapability(typeof(GoodYield).Assembly, out string missing)
+                           && missing.Contains("APIShared.Economy.WorkerProductionModifiers") && missing.Contains("APIShared.Modifiers.ValueModifierContribution");
+            Check("Yield_MillerApiCapability", refused, $"refused {refused}; missing: {missing}");
         }
 
         // ===================================================

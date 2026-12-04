@@ -194,7 +194,11 @@ no comparison against captured original defaults; that subsystem was deleted.
   Two exceptions (2.11.1): the Quarry Grunt's call (0x131C8F) is for the quarry's OX (workplace +0x2C8), so ox yields use
   the Grunt's multiplier (`YieldOwner`), at least 8 (the ox leaves only with >= 8, 0x132A09); the Miller's count is
   overwritten with 1 at the flour pickup (0x138162) and its drop-off adds 1 and zeroes it (0x138290):
-  `Config/Core/MillerFlourPatch.cs` NOPs / turns them into `dec` while its multiplier is not 1. Every other worker
+  `Config/Core/MillerFlourPatch.cs` NOPs / turns them into `dec` while its multiplier is not 1. APIShared (>= 0.52)
+  owns those sites (its `Economy.WorkerProductionOutputs`), so the patch cannot apply; since 2.11.14 (GitLab #30)
+  `Config/Core/APISharedMillerOutput.cs` then hands the factor to APIShared `WorkerProductionModifiers` (reflection;
+  profile fixed per mission, pushed once per template re-apply only when changed, withdrawn if APIShared could no
+  longer start a map) and the yield hook skips the Miller (`GoodYield.ChooseMillerPath`). Every other worker
   decrements its count per delivered good. Self-test: `Tests/HeadlessSelfTest.Production.cs` (the editor map staffs no
   Quarry / Ox Tether, so the test makes the Grunt's load call itself and measures the real ox trip).
 - **Skirmish starting troops** (GitHub #2, `Config/Core/SkirmishStartingTroops.cs`): the per-player queue at RVA

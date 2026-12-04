@@ -141,6 +141,7 @@
     <Compile Include="Config\Core\IConfigSystem.cs" />
     <Compile Include="Config\Core\StableTracking.cs" />
     <Compile Include="Config\Core\GameCode.cs" />
+    <Compile Include="Config\Core\APISharedMillerOutput.cs" />
     <Compile Include="Config\Core\AutoTrade.cs" />
     <Compile Include="Config\Core\FrameDriver.cs" />
     <Compile Include="Config\Core\GoodYield.cs" />
