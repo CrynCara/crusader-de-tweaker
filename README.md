@@ -121,7 +121,7 @@ See [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for detailed documentation.
 ### Multiplayer: host config sync (2.7.0)
 
 In a multiplayer lobby, players who join use the **host's** configs (Units / Structures / GameplaySettings
-TOML, the 7 damage matrices and the `[Multipliers]` values) for that lobby's matches, so nobody copies config
+TOML, the 8 damage matrices and the `[Multipliers]` values) for that lobby's matches, so nobody copies config
 files by hand. The host switches it on or off in the lobby's Mod Options window, tab **Crusader DE Tweaker**
 (on by default). A player's own files are never changed: the host's copies live in
 `BepInEx\config\CrusaderDETweaker\HostSync\`, and the player's own configs apply again when they leave.

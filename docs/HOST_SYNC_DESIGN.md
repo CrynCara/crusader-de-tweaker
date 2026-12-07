@@ -44,7 +44,7 @@ game.
 | 1 | Units TOML | `CrusaderDETweaker_Units.toml` | `HostSync\CrusaderDETweaker_Units.toml` |
 | 2 | Structures TOML | `CrusaderDETweaker_Structures.toml` | `HostSync\CrusaderDETweaker_Structures.toml` |
 | 3 | GameplaySettings TOML | `CrusaderDETweaker_GameplaySettings.toml` | `HostSync\CrusaderDETweaker_GameplaySettings.toml` |
-| 10-16 | The 7 damage matrices | `DamageMatrices\CrusaderDETweaker_*.csv` | `HostSync\DamageMatrices\` (same names) |
+| 10-17 | The 8 damage matrices (17 = SiegeProjectileDamage, 2.12.0) | `DamageMatrices\CrusaderDETweaker_*.csv` | `HostSync\DamageMatrices\` (same names) |
 | 20 | Global multipliers | the **values** of the `[Multipliers]` section of `CrusaderDETweaker_GlobalMultipliers.cfg` | applied in memory; a copy is written to `HostSync\CrusaderDETweaker_GlobalMultipliers.host.txt` for inspection |
 
 `HostSync\` is `{GameDir}\BepInEx\config\CrusaderDETweaker\HostSync\`.
@@ -122,7 +122,7 @@ values would not survive the next unload. `ReapplyTemplateConfigs` (2.7.0):
    no longer a multiplayer client, switch back to the player's own first (so a single-player start after
    a match can never read the host's files; this replaced a separate OnStartMap backstop);
 2. `TemplateBaseline.RestoreAll()` (section 8);
-3. Units TOML, Structures TOML, the 7 matrices, `BepInExConfigManager.ReapplyTemplateMultipliers()`
+3. Units TOML, Structures TOML, the 8 matrices, `BepInExConfigManager.ReapplyTemplateMultipliers()`
    (wall cost, unit / building fire, Bedouin heal), all from `ConfigPaths.ActiveConfigDir`.
 
 The on-load test `Reapply_NTimesEqualsOnce` checks that running the sequence N times, with or without an

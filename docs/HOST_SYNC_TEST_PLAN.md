@@ -75,7 +75,7 @@ FAIL if: `Lobby tab NOT registered`, `Could not pack your configs`, or any `[FAI
    configs for this lobby.", second line "Hash <H-hash>, 11 files, v2.7.0".
 6. C tries to click the checkbox anyway: nothing changes. (If the click goes through the grey-out, SE
    logs `rejected client edit of host-only property [SyncEnabled]; reverting UI` and the box snaps back.)
-7. C checks the folder `...\config\CrusaderDETweaker\HostSync\`: 3 TOML files, `DamageMatrices\` with 7 CSVs,
+7. C checks the folder `...\config\CrusaderDETweaker\HostSync\`: 3 TOML files, `DamageMatrices\` with 8 CSVs,
    `CrusaderDETweaker_GlobalMultipliers.host.txt`. H's Knight line in the copied Units file reads
    `GoldCost = 5000`.
 

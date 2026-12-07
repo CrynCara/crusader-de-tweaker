@@ -311,7 +311,7 @@ The armor-multiplier TOML properties proposed by this analysis (`MeleeArmorMulti
 was meant to correct the formula's residual error (`UnitTagInteraction`, `UnitTagRegistry`, the
 `UnitTags` config generator/loader and the `Tags` property). None of it exists in the codebase.
 
-What the mod ships instead: the seven CSV matrices, which carry a value per attacker/defender pair
+What the mod ships instead: the CSV matrices (eight since 2.12.0), which carry a value per attacker/defender pair
 directly, so no formula and no correction layer is needed. The loaders apply every value >= 0 as-is,
 and `-1` means "leave the game's value alone". The BepInEx global multipliers in
 `CrusaderDETweaker_GlobalMultipliers.cfg` scale on top at runtime.
