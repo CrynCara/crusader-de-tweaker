@@ -31,6 +31,10 @@
 //   Quarry: a yield call for a Quarry Ox uses the Quarry Grunt's multiplier, and the load is at least 8 (OxDepartLoad;
 //   a smaller one would keep the ox at the quarry for good). Miller: a multiplier other than 1 switches
 //   MillerFlourPatch on, so the Miller delivers its scaled count; 1 puts the game's code back.
+//   2.11.14 (GitLab #30): when APIShared owns the Miller's code (MillerFlourPatch.CanPatch is false) and the registration
+//   with its worker production service succeeded (APISharedMillerOutput), the Miller's multiplier goes to APIShared as a
+//   factor on the Miller's flour output, and this hook leaves the Miller's yield call alone (APIShared's code delivers its
+//   own output, not the carried count). ChooseMillerPath is the rule.
 //
 // IMPORTANT FOR AI AGENTS:
 // - Never set SkipOriginalFunction on this event: the hook then returns 0 (BulkUnitDetours.cs:1428).
@@ -87,6 +91,20 @@ namespace CrusaderDETweaker.Config.Core
         private static readonly int[] _milli = CreateTable();
         private static readonly Dictionary<int, Remainder> _remainders = new Dictionary<int, Remainder>();
         private static bool _subscribed;
+        private static volatile bool _millerViaApiShared;
+
+        /// <summary>How the Miller's multiplier reaches the Stockpile.</summary>
+        internal enum MillerPath { OwnPatch, APIShared, None }
+
+        /// <summary>
+        /// Pure: the own patch whenever it can work (the game's bytes are there); else APIShared's worker production when
+        /// registered (APIShared owns the code); else none (the multiplier cannot reach the Stockpile; MillerFlourPatch logs why).
+        /// </summary>
+        internal static MillerPath ChooseMillerPath(bool ownPatchPossible, bool apiSharedRegistered) =>
+            ownPatchPossible ? MillerPath.OwnPatch : apiSharedRegistered ? MillerPath.APIShared : MillerPath.None;
+
+        /// <summary>True while the Miller's multiplier is handed to APIShared (its yield call is then left alone).</summary>
+        internal static bool MillerViaApiShared => _millerViaApiShared;
 
         private struct Remainder
         {
@@ -128,7 +146,26 @@ namespace CrusaderDETweaker.Config.Core
                     (unit == eChimps.CHIMP_TYPE_QUARRY_GRUNT
                         ? $" The quarry's ox carries the stone: {OxDepartLoad} x {multiplier:0.###} per ox trip plus the productivity bonus, at least {OxDepartLoad} (the ox leaves only with {OxDepartLoad} or more)."
                         : ""));
-            if (unit == eChimps.CHIMP_TYPE_MILLER) MillerFlourPatch.Apply(milli != GameMilli);
+            if (unit == eChimps.CHIMP_TYPE_MILLER) UpdateMillerPath(milli);
+        }
+
+        private static void UpdateMillerPath(int milli)
+        {
+            bool on = milli != GameMilli;
+            bool own = MillerFlourPatch.CanPatch(out _);
+            if (!own && on) APISharedMillerOutput.TryRegisterOnce();   // APIShared's code is at the Miller's sites
+            MillerPath path = ChooseMillerPath(own, APISharedMillerOutput.Registered);
+            if (path != MillerPath.APIShared)
+            {
+                _millerViaApiShared = false;
+                APISharedMillerOutput.SetDesired(null);
+                MillerFlourPatch.Apply(on);   // None: logs why the multiplier cannot reach the Stockpile
+                if (path == MillerPath.None && on)
+                    Plugin.Logger.LogWarning($"[GoodYield] CHIMP_TYPE_MILLER: APIShared's worker production service cannot take the multiplier either: {APISharedMillerOutput.Reason}.");
+                return;
+            }
+            _millerViaApiShared = on;
+            APISharedMillerOutput.SetDesired(APISharedMillerOutput.DesiredFactor(milli));   // pushed after the whole re-apply (Commit)
         }
 
         /// <summary>Number of units holding a remainder (self-test).</summary>
@@ -175,6 +212,7 @@ namespace CrusaderDETweaker.Config.Core
             try
             {
                 if (!TryGetType(args.UnitId, out eChimps type)) return;
+                if (type == eChimps.CHIMP_TYPE_MILLER && _millerViaApiShared) return;   // APIShared scales the Miller's output
                 lock (_lock)
                 {
                     int milli = _milli[(int)YieldOwner(type)];
@@ -196,6 +234,7 @@ namespace CrusaderDETweaker.Config.Core
             long value = args.ReturnValue;
             if (value <= MaxAmount && value >= OxDepartLoad) return;
             if (!TryGetType(args.UnitId, out eChimps type)) return;
+            if (type == eChimps.CHIMP_TYPE_MILLER && _millerViaApiShared) return;
             lock (_lock) if (_milli[(int)YieldOwner(type)] == GameMilli) return;
             args.ReturnValue = ClampReturn(type, value);
         }

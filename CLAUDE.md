@@ -33,8 +33,8 @@
 - **Check the Script Extender version at the start of every task** (bug triage, tests, replies, ships): installed
   `<game>\BepInEx\plugins\000shcdese\info.json` `Version` vs the latest release
   (`https://gitlab.com/api/v4/projects/74440776/releases?per_page=1`). Say when it is behind; findings and test
-  results from an older SE must be re-checked on the latest. `test_headless.ps1` prints this and saves
-  `script-extender.txt` in the run folder. Installing a new SE into the shared game folder needs the owner's go.
+  results from an older SE must be re-checked on the latest. A self-test run's `overall.txt` (shared runner) names the SE
+  it ran on (AbiCheck and LibraryLoaded lines). Installing a new SE into the shared game folder needs the owner's go.
 - Keep the SE floor true: `Plugin.cs` `BepInDependency("000shcdese", "2.14.0")` + `info.json` MinimumVersion (and the guide,
   NEXUS_DESCRIPTION, workshop text, make_readme.ps1). Raise it when the code starts using a newer SE member: list the SE
   types / fields / methods the built DLL references (Mono.Cecil from BepInEx\core) and diff them against the SE release
@@ -110,7 +110,7 @@ Game Defaults → TOML Properties → CSV Damage Matrices → BepInEx Multiplier
 |------|-------|---------|----------|
 | **TOML** | `*_Units.toml`, `*_Structures.toml`, `*_GameplaySettings.toml` | Per-entity stats + gameplay globals | Yes |
 | **CSV** | `DamageMatrices\*.csv` (7 files) | The **only** per-matchup damage/heal tier | Yes |
-| **BepInEx** | `CrusaderDETweaker_GlobalMultipliers.cfg` | Global multipliers scaling on top, at runtime | No |
+| **BepInEx** | `CrusaderDETweaker_GlobalMultipliers.cfg` | Global multipliers scaling on top, at runtime | Yes (read once at launch; nothing re-reads the file, 2.11.10 doc fix) |
 
 ### CSV damage matrices (the live damage tier)
 
@@ -194,7 +194,11 @@ no comparison against captured original defaults; that subsystem was deleted.
   Two exceptions (2.11.1): the Quarry Grunt's call (0x131C8F) is for the quarry's OX (workplace +0x2C8), so ox yields use
   the Grunt's multiplier (`YieldOwner`), at least 8 (the ox leaves only with >= 8, 0x132A09); the Miller's count is
   overwritten with 1 at the flour pickup (0x138162) and its drop-off adds 1 and zeroes it (0x138290):
-  `Config/Core/MillerFlourPatch.cs` NOPs / turns them into `dec` while its multiplier is not 1. Every other worker
+  `Config/Core/MillerFlourPatch.cs` NOPs / turns them into `dec` while its multiplier is not 1. APIShared (>= 0.52)
+  owns those sites (its `Economy.WorkerProductionOutputs`), so the patch cannot apply; since 2.11.14 (GitLab #30)
+  `Config/Core/APISharedMillerOutput.cs` then hands the factor to APIShared `WorkerProductionModifiers` (reflection;
+  profile fixed per mission, pushed once per template re-apply only when changed, withdrawn if APIShared could no
+  longer start a map) and the yield hook skips the Miller (`GoodYield.ChooseMillerPath`). Every other worker
   decrements its count per delivered good. Self-test: `Tests/HeadlessSelfTest.Production.cs` (the editor map staffs no
   Quarry / Ox Tether, so the test makes the Grunt's load call itself and measures the real ox trip).
 - **Skirmish starting troops** (GitHub #2, `Config/Core/SkirmishStartingTroops.cs`): the per-player queue at RVA
@@ -287,7 +291,9 @@ runs before apply each launch, so it stays current). Mechanics (all centralized 
   migrates any existing `value == default` to `-1` (genuine overrides preserved). Float comparison
   uses an epsilon (`AreValuesEqual`).
 - Different conventions elsewhere, do not unify: `MaxCount` uses `-1 = unlimited`; Trade Prices use
-  `0 = no override`; Globals (siege/stealth/etc.) still bake the default value (not yet converted).
+  `0 = no override`; Auto Trade uses `-1` per key, single player only, written by `Config/Core/AutoTrade.cs`
+  (never SE `SetAutoTrade`: player 1 only, 16-bit store into the byte flags; 2.11.5); Globals (siege/stealth/etc.)
+  still bake the default value (not yet converted).
 See memory `reference_shcde_se_modding_gotchas` for the broader SHCDE-SE init/event constraints.
 
 ### Config Paths
@@ -478,6 +484,9 @@ acceptance test: [docs/HOST_SYNC_TEST_PLAN.md](docs/HOST_SYNC_TEST_PLAN.md). Not
 | In-game self-test pools stage: building limit clicks, units / sprites / animations up to 8500 units, projectile pool in a battle | `Tests/HeadlessSelfTest.Pools.cs` |
 | AttackRange for siege engines (their own range check in the game code) | `Config/Toml/Units/Properties/EngineRangePatch.cs` |
 | Engineer Speed while working (the Engineer code's speed constants, 2.11.3) | `Config/Toml/Units/Properties/EngineerSpeedPatch.cs` |
+| Recruit gate (MaxCount + RequiresHorse at recruit time): decision core + own GameAction hook | `Config/BepInEx/Systems/Handlers/MakeTroopRecruitHook.cs` |
+| Recruit gate on APIShared GameActionEvents (soft dependency, reflection only, capability check; CFG `[Compatibility] GameActionHook` Auto / Own, 2.11.12) | `Config/BepInEx/Systems/Handlers/APISharedGameActionAdapter.cs` |
+| In-game self-test recruit stage (`-Only recruit`, two launches: Auto then Own; path, over-cap refusal, Ctrl trim + reservation, identical outcomes) | `Tests/HeadlessSelfTest.Recruit.cs` |
 | In-game self-test engines stage: engine first-shot distance (game / 2.10.0 code / fix), Crossbowman EngageRange < AttackRange (`-Only engines`), idle engine EngageRange phases (`-Only engage`) | `Tests/HeadlessSelfTest.Engines.cs` |
 
 ---
@@ -531,7 +540,7 @@ Enable debug: `BepInEx\config\BepInEx.cfg` → `LogLevels = ..., Debug`
 handlers only, make no game-API calls, and log PASS/FAIL to `BepInEx\LogOutput.log`. A regression in
 core logic shows up in the log immediately. Do not gate or remove it.
 
-Ten suites run: **PropertyHandler**, **PropertyRegistry**, **EntityProcessor**, **CsvHelper**, **TemplateBaseline** (the one template write path: apply N times == once), **ConfigSync** (host config sync package), **TeamColors** (team colour parsing + palette restore-then-apply), **ApothecaryHealing** (section parsing, heal amount, footprint distance, healed types), **LobbyMaxCounts** (lobby MaxCount box input, synced string, overlay), **Economy** (GoodYieldMultiplier scaling, starting troops parsing and apply decision). Look for:
+Eleven suites run: **PropertyHandler**, **PropertyRegistry**, **EntityProcessor**, **CsvHelper**, **TemplateBaseline** (the one template write path: apply N times == once), **ConfigSync** (host config sync package), **TeamColors** (team colour parsing + palette restore-then-apply), **ApothecaryHealing** (section parsing, heal amount, footprint distance, healed types), **LobbyMaxCounts** (lobby MaxCount box input, synced string, overlay), **Economy** (GoodYieldMultiplier scaling, starting troops parsing and apply decision), **GameActionGate** (recruit gate: own hook and APIShared adapter decide the same, capability check on test doubles). Look for:
 ```
 === CORE LOGIC UNIT TEST SUITE ===
   [PASS] PropertyHandler: N test(s)
@@ -544,11 +553,12 @@ Ten suites run: **PropertyHandler**, **PropertyRegistry**, **EntityProcessor**, 
   [PASS] ApothecaryHealing: N test(s)
   [PASS] LobbyMaxCounts: N test(s)
   [PASS] Economy: N test(s)
-=== ALL 10 TEST SUITES PASSED ===
+  [PASS] GameActionGate: N test(s)
+=== ALL 11 TEST SUITES PASSED ===
 ```
 
 Test files: `Tests/CoreTestRunner.cs`, `Tests/PropertyHandlerTest.cs`, `Tests/PropertyRegistryTest.cs`,
-`Tests/EntityProcessorTest.cs`, `Tests/CsvHelperTest.cs`, `Tests/TemplateBaselineTest.cs`, `Tests/ConfigSyncTest.cs`, `Tests/TeamColorsTest.cs`, `Tests/ApothecaryHealingTest.cs`, `Tests/LobbyMaxCountsTest.cs`, `Tests/EconomyTest.cs`. (The former `UnitTagRegistry` suite was deleted with the tag system.)
+`Tests/EntityProcessorTest.cs`, `Tests/CsvHelperTest.cs`, `Tests/TemplateBaselineTest.cs`, `Tests/ConfigSyncTest.cs`, `Tests/TeamColorsTest.cs`, `Tests/ApothecaryHealingTest.cs`, `Tests/LobbyMaxCountsTest.cs`, `Tests/EconomyTest.cs`, `Tests/GameActionGateTest.cs`. (The former `UnitTagRegistry` suite was deleted with the tag system.)
 
 ---
 
@@ -586,11 +596,18 @@ CHANGELOG entry + install/uninstall header). Never hand-edit it; edit the guide 
 ### Testing in Game
 ```powershell
 .\scripts\launch_game.ps1                       # visible launch, waits for init, closes the game
-.\scripts\build.ps1 -Deploy; .\scripts\test_headless.ps1   # windowless in-game self-test (2.9.0+)
+.\scripts\test_headless.ps1 -Only economy -WorkLogClaim "<claim>" -DryRun   # windowless self-test via the shared runner
 ```
-`test_headless.ps1` + `Tests/HeadlessSelfTest.cs` (opt-in: only `-batchmode -cdt-selftest <result>` starts it)
-reach what the mock suites cannot: real palettes / UI tables and real units on a disposable editor map
-(pattern from shcde-naval-mod `runtime/test-headless.ps1`). Since 2.11.0 it starts the game on a private desktop inside a kill-on-close job (`scripts/HiddenDesktopProcess.cs`, ported from CrusaderDEHandicap): no window can reach the user's screen, so detached runs are safe; `overall.txt` in the run folder holds the runner checks (0 window hits, configs back byte for byte) above the plugin's result. Batch mode raises no menu map unload before the
+`Tests/HeadlessSelfTest.cs` (opt-in: only `-batchmode -cdt-selftest <result>` starts it) reaches what the mock suites
+cannot: real palettes / UI tables and real units on a disposable editor map. **The game is started only by the shared
+silent runner** `shcde-byzantine-mod/tools/selftest/run_headless.ps1 -Scenario T1` (`-TweakerOnly <stage>`,
+`-TweakerQuick`); `scripts/test_headless.ps1` just delegates to it and refuses without the Byzantine checkout (2026-12-04,
+ISSUES SELFTEST-OWNLAUNCH-01: WORK_LOG claim, runner and install locks, memory admission, private desktop, restore;
+shcde-byzantine-mod CONVENTIONS.md section 10). Never add a direct game launch here again. The runner's
+`RunnerLib.ps1` `Get-TweakerTestEdits` holds the test values; keep it in sync with the constants in
+`Tests/HeadlessSelfTest*.cs` (tell the runner owner when they change). It tests the installed DLL and never deploys
+it. `-Only recruit` (two launches, GameActionHook Auto / Own) goes to the runner's `tools/selftest/run_t1_recruit.ps1`
+(PASS = both runs PASS with identical OUTCOME lines). Batch mode raises no menu map unload before the
 editor map, so the menu-path colour apply is called directly there. Extend it for new in-game features. Economy stages: `Tests/HeadlessSelfTest.Economy.cs` (partial class); `test_headless.ps1 -Only economy` runs just those (minutes, for iterating). The hidden game skips its intro video (`IntroSequence.forceSkipIntro` + `ForceStopVideo` before the editor map): a late intro end switches the game to the front end mid-run (2026-10-11, sim stopped at tick ~900); a `Director.stopSimThread` hook notes who stops the simulation. Engine stage: `-Only engines` (Tests/HeadlessSelfTest.Engines.cs).
 
 ### Checking Unit Categories

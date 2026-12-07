@@ -18,6 +18,12 @@
 //   until its count is 0; the player's stone must grow by the same amount. Mill trip: the yield at the wheat pickup,
 //   then OnMillerDropOffFlour events of that miller (one per bag, before each goods add) until its count is 0; the
 //   player's flour must grow by the drop-off events of all millers in that time.
+//   With APIShared's code at the Miller's sites (2.11.14, GitLab #30) the Miller's multiplier goes to APIShared, whose
+//   profile is fixed for a whole map, so the mill runs only the third phase (the multiplier of the Units file, handed to
+//   APIShared at launch): the Miller must deliver 1 x 3 flour per trip (APIShared's rule: the flour output of 1 times the
+//   factor, no productivity bonus), counted by its drop-off events. Its carried count right after the wheat pickup is
+//   still the game's 1 (APIShared sets the output at the flour pickup; rig run-20261204-132327: carried 1, delivered 3),
+//   so the trip's largest carried count is only reported.
 //
 using System;
 using System.Collections.Generic;
@@ -41,7 +47,7 @@ namespace CrusaderDETweaker.Tests
 
         private sealed class Trip
         {
-            internal int Unit, Load = -1, Yield, Deposits, OthersDeposits, GoodBefore, Delta, StartTick, EndTick;
+            internal int Unit, Load = -1, MaxLoad, Yield, Deposits, OthersDeposits, GoodBefore, Delta, StartTick, EndTick;
             internal bool Done;
         }
 
@@ -64,15 +70,22 @@ namespace CrusaderDETweaker.Tests
         private readonly List<IDisposable> _prodWatch = new List<IDisposable>();
         private int _prodTick0 = -1, _quarryId, _tetherId, _millId;
         private float _prodNoteTime;
-        private bool _prodReported;
+        private bool _prodReported, _millViaApiShared;
+
+        private static string MillerCode(bool viaApiShared) =>
+            viaApiShared ? $"APIShared (factor {APISharedMillerOutput.Pushed?.ToString("0.###") ?? "none"}; {APISharedMillerOutput.DescribeStatus()})" : MillerFlourPatch.Describe();
 
         /// <summary>Places the quarry, tether and mill and starts phase 1 (inside the woodcutter window's setup).</summary>
         private void ProductionSetup()
         {
-            Check("GoodYieldMultiplier for the Quarry Grunt and the Miller from the Units file in effect (the Miller's code patch on)",
+            _millViaApiShared = GoodYield.MillerViaApiShared;
+            bool millerOk = _millViaApiShared ? APISharedMillerOutput.Pushed == (decimal)MillerYield : MillerFlourPatch.Active;
+            Check("GoodYieldMultiplier for the Quarry Grunt and the Miller from the Units file in effect (the Miller's " +
+                  (_millViaApiShared ? "multiplier handed to APIShared, which owns the Miller's code)" : "code patch on)"),
                 Math.Abs(GoodYield.Get(eChimps.CHIMP_TYPE_QUARRY_GRUNT) - QuarryGruntYield) < 1e-3f && Math.Abs(GoodYield.Get(eChimps.CHIMP_TYPE_MILLER) - MillerYield) < 1e-3f
-                && MillerFlourPatch.Active,
-                $"Quarry Grunt {GoodYield.Get(eChimps.CHIMP_TYPE_QUARRY_GRUNT)}, Miller {GoodYield.Get(eChimps.CHIMP_TYPE_MILLER)}; Miller code {MillerFlourPatch.Describe()}");
+                && millerOk,
+                $"Quarry Grunt {GoodYield.Get(eChimps.CHIMP_TYPE_QUARRY_GRUNT)}, Miller {GoodYield.Get(eChimps.CHIMP_TYPE_MILLER)}; Miller code {MillerCode(_millViaApiShared)}" +
+                (_millViaApiShared || MillerFlourPatch.CanPatch(out _) ? "" : $"; APIShared: {APISharedMillerOutput.Reason}"));
 
             // Boulders under the quarry, painted the way the editor does (EditorDirector.changeLand -> PlaceMapperItem).
             int boulders = (int)eMappers.MAPPER_BOULDERS;
@@ -99,6 +112,12 @@ namespace CrusaderDETweaker.Tests
             _prodWatch.Add(UnitR3EventHooks.OnMillerDropOffFlour.Observable.Where(a => a.Phase == EventHookPhase.Pre).Subscribe(a => CountDeposit(_mill, a.UnitId)));
             _prodTick0 = global::Director.instance.getSimTickCount();
             NextProductionPhase(_quarry);
+            if (_millViaApiShared)
+            {
+                // APIShared prepares its profile before the map starts: the game value and the 2.11.0 code cannot be switched in mid-map.
+                _mill.Phase = ProductionPhases.Length - 2;
+                Note($"Mill: APIShared owns the Miller's code, so only phase '{ProductionPhases[ProductionPhases.Length - 1]}' runs (APIShared's profile is fixed for the whole map)");
+            }
             NextProductionPhase(_mill);
         }
 
@@ -147,6 +166,7 @@ namespace CrusaderDETweaker.Tests
                 {
                     int carried = ReadNativeUnitField16(t.Unit, 0x9E0);
                     if (t.Load < 0 && carried > 0) t.Load = carried;   // the count the game stored (the ox's load, the miller's wheat-time count)
+                    if (carried > t.MaxLoad) t.MaxLoad = carried;      // sampled, not every tick: information only
                     line.Deposits.TryGetValue(t.Unit, out int dep);
                     if (dep + t.Deposits > 0 && carried == 0)
                     {
@@ -156,7 +176,7 @@ namespace CrusaderDETweaker.Tests
                         t.EndTick = tick;
                         t.Done = true;
                         line.Trips[line.Phase] = t;
-                        line.Detail[line.Phase] = $"unit {t.Unit}: yield returned {t.Yield}, carried {t.Load}, delivered {t.Deposits} (drop-off events) in {t.EndTick - t.StartTick} ticks; " +
+                        line.Detail[line.Phase] = $"unit {t.Unit}: yield returned {t.Yield}, carried {t.Load} (largest seen {t.MaxLoad}), delivered {t.Deposits} (drop-off events) in {t.EndTick - t.StartTick} ticks; " +
                                                   $"player {line.Good} +{t.Delta} (drop-offs of other workers meanwhile {t.OthersDeposits})";
                         Note($"{line.Name} phase '{ProductionPhases[line.Phase]}': {line.Detail[line.Phase]}");
                         NextProductionPhase(line);
@@ -233,18 +253,22 @@ namespace CrusaderDETweaker.Tests
             line.Current = null;
             line.Phase++;
             if (line.Phase >= ProductionPhases.Length) { RestoreProductionCode(line); return; }
-            GoodYield.Set(line.Worker, line.Phase == 0 ? 1f : line.Worker == eChimps.CHIMP_TYPE_QUARRY_GRUNT ? QuarryGruntYield : MillerYield);
-            if (line.Worker == eChimps.CHIMP_TYPE_QUARRY_GRUNT) GoodYield.OldQuarryLookupForSelfTest = line.Phase == 1;
-            else MillerFlourPatch.Apply(line.Phase == 2);   // 1 and the 2.11.0 code at 3: the game's drop-off; the fix: patched
+            bool viaApi = line.Worker == eChimps.CHIMP_TYPE_MILLER && _millViaApiShared;
+            if (!viaApi)
+            {
+                GoodYield.Set(line.Worker, line.Phase == 0 ? 1f : line.Worker == eChimps.CHIMP_TYPE_QUARRY_GRUNT ? QuarryGruntYield : MillerYield);
+                if (line.Worker == eChimps.CHIMP_TYPE_QUARRY_GRUNT) GoodYield.OldQuarryLookupForSelfTest = line.Phase == 1;
+                else MillerFlourPatch.Apply(line.Phase == 2);   // 1 and the 2.11.0 code at 3: the game's drop-off; the fix: patched
+            }
             line.PhaseTick = global::Director.instance.getSimTickCount();
             Note($"{line.Name} phase '{ProductionPhases[line.Phase]}' from tick {line.PhaseTick}: {line.Worker} multiplier {GoodYield.Get(line.Worker)}" +
-                 (line.Worker == eChimps.CHIMP_TYPE_MILLER ? $", Miller code {MillerFlourPatch.Describe()}" : $", ox lookup {(GoodYield.OldQuarryLookupForSelfTest ? "by the ox's own type (2.11.0)" : "Quarry Grunt (fix)")}"));
+                 (line.Worker == eChimps.CHIMP_TYPE_MILLER ? $", Miller code {MillerCode(viaApi)}" : $", ox lookup {(GoodYield.OldQuarryLookupForSelfTest ? "by the ox's own type (2.11.0)" : "Quarry Grunt (fix)")}"));
         }
 
         private void RestoreProductionCode(ProductionLine line)
         {
             if (line.Worker == eChimps.CHIMP_TYPE_QUARRY_GRUNT) { GoodYield.OldQuarryLookupForSelfTest = false; GoodYield.Set(line.Worker, QuarryGruntYield); }
-            else { GoodYield.Set(line.Worker, MillerYield); MillerFlourPatch.Apply(true); }
+            else if (!_millViaApiShared) { GoodYield.Set(line.Worker, MillerYield); MillerFlourPatch.Apply(true); }
         }
 
         private void ReportProduction(int tick)
@@ -266,6 +290,17 @@ namespace CrusaderDETweaker.Tests
                         $"+{t.Delta}; drop-offs of this worker {t.Deposits}, of others {t.OthersDeposits}");
                 }
                 string skip = $"SKIP {line.Name} trip ({{0}}): no trip finished within {ProductionTicks} ticks of the setup";
+                if (!stone && _millViaApiShared)
+                {
+                    // APIShared: only the last phase ran; the Miller delivers APIShared's output (1 x the factor) per trip. Its
+                    // count after the wheat pickup is still the game's 1, so the drop-off events are the measure.
+                    int expected = (int)Math.Round(MillerYield);
+                    if (fix == null) Note(string.Format(skip, ProductionPhases[2]));
+                    else
+                        Check($"Mill, APIShared at {MillerYield:0.###}: one Miller trip delivers {expected} flour (APIShared's output 1 x {MillerYield:0.###})",
+                            fix.Deposits == expected, line.Detail[2]);
+                    continue;
+                }
                 if (game == null) Note(string.Format(skip, ProductionPhases[0]));
                 else if (stone)
                     Check("Quarry, game value: the ox delivers the load the Quarry Grunt gave it (base 8)", game.Deposits == game.Load && game.Load == game.Yield && game.Load >= 8,
@@ -289,7 +324,7 @@ namespace CrusaderDETweaker.Tests
                     Check("Mill, fix at 3: the Miller delivers the 3 bags its yield returned",
                         fix.Yield >= 3 && fix.Deposits == fix.Yield, line.Detail[2]);
             }
-            Note($"Production stage ended at tick {tick} (+{tick - _prodTick0}); Quarry Grunt multiplier {GoodYield.Get(eChimps.CHIMP_TYPE_QUARRY_GRUNT)}, Miller {GoodYield.Get(eChimps.CHIMP_TYPE_MILLER)}, Miller code {MillerFlourPatch.Describe()}");
+            Note($"Production stage ended at tick {tick} (+{tick - _prodTick0}); Quarry Grunt multiplier {GoodYield.Get(eChimps.CHIMP_TYPE_QUARRY_GRUNT)}, Miller {GoodYield.Get(eChimps.CHIMP_TYPE_MILLER)}, Miller code {MillerCode(_millViaApiShared)}");
         }
     }
 }

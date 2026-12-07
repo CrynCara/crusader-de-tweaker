@@ -99,6 +99,17 @@ namespace CrusaderDETweaker.Config.Core
             return true;
         }
 
+        /// <summary>
+        /// True when both sites hold the game's bytes or ours, i.e. this patch can work; false with the reason (for example
+        /// APIShared owns them, 2.11.14). No log line, no write.
+        /// </summary>
+        internal static bool CanPatch(out string problem)
+        {
+            bool ok = EnsureFound();
+            problem = ok ? null : _problem;
+            return ok;
+        }
+
         /// <summary>"game", "patched" or "other" for each site (self-test).</summary>
         internal static string Describe()
         {

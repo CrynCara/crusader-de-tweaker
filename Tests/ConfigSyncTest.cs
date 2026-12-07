@@ -310,14 +310,23 @@ namespace CrusaderDETweaker.Tests
             Check("TrailingBytesRejected", Rejected(BuildWire(withTail), "after the last file", out string e), e);
         }
 
+        // 2.11.9 (GitLab #15): the host sends "x.y.z+simN"; same major.minor also needs the same N.
         private static void Test_VersionRule()
         {
+            ConfigSyncCodec.SplitWireVersion(ConfigSyncCodec.WireVersion("2.11.9", 3), out string mod, out int? sim);
+            ConfigSyncCodec.SplitWireVersion("2.11.2", out string oldMod, out int? oldSim);
+            string wireVersion = ConfigSyncCodec.WireVersion("2.11.9", 1);
+            bool travels = ConfigSyncCodec.TryUnpack(ConfigSyncCodec.Pack(wireVersion, SampleEntries(), out _, out _), out var unpacked, out _)
+                && unpacked.HostModVersion == "2.11.9+sim1";
             Check("VersionRule",
-                ConfigSyncCodec.CompareVersions("2.7.0", "2.7.0") == ConfigSyncCodec.VersionVerdict.Same
-                && ConfigSyncCodec.CompareVersions("2.7.1", "2.7.0") == ConfigSyncCodec.VersionVerdict.PatchDiffers
-                && ConfigSyncCodec.CompareVersions("2.8.0", "2.7.0") == ConfigSyncCodec.VersionVerdict.Incompatible
-                && ConfigSyncCodec.CompareVersions("3.7.0", "2.7.0") == ConfigSyncCodec.VersionVerdict.Incompatible
-                && ConfigSyncCodec.CompareVersions("garbage", "2.7.0") == ConfigSyncCodec.VersionVerdict.Incompatible,
+                mod == "2.11.9" && sim == 3 && oldMod == "2.11.2" && !oldSim.HasValue && travels
+                && ConfigSyncCodec.CompareVersions("2.7.0+sim1", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.Same
+                && ConfigSyncCodec.CompareVersions("2.7.1+sim1", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.PatchDiffers
+                && ConfigSyncCodec.CompareVersions("2.7.1+sim2", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.SimulationDiffers
+                && ConfigSyncCodec.CompareVersions("2.7.1", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.SimulationDiffers
+                && ConfigSyncCodec.CompareVersions("2.8.0+sim1", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.Incompatible
+                && ConfigSyncCodec.CompareVersions("3.7.0", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.Incompatible
+                && ConfigSyncCodec.CompareVersions("garbage", "2.7.0", 1) == ConfigSyncCodec.VersionVerdict.Incompatible,
                 "version verdicts wrong");
         }
 

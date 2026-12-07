@@ -50,7 +50,7 @@ namespace CrusaderDETweaker.Tests
     {
         private const int EconomyStage = 10;
 
-        // Written into the configs by scripts/test_headless.ps1.
+        // Written into the configs by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits).
         internal const int StockpileGoldCost = 20, StockpileWoodCost = 5;
         internal const float WoodcutterYield = 2f, HunterYield = 1.25f;
         internal const int TroopArchers = 3, TroopKnights = 2;   // ["Skirmish Starting Troops".Normal]
@@ -170,11 +170,55 @@ namespace CrusaderDETweaker.Tests
                 $"wood {wood}, stone {stone}, iron {iron}, pitch {pitch}, gold {gold}");
 
             Note($"Game type {GamePlayerManagerAPI.Instance.GetCurrentGameTypeMode()} (the map editor's: DLL_PreInitMap_Editor writes 1 at RVA 0x85EFB)");
+            ClearPlacementReason();   // GitLab #31: -1 in the validator's reason field, so a refusal names its rule (Placement.cs)
             int keep = Prefab(eMappers.MAPPER_KEEP1, KeepX, KeepY, 7, eStructs.STRUCT_KEEP_ONE, free: true, bypass: false);
+            if (keep <= 0)
+            {
+                // GitLab #31: in the full run (after pools, the editor stages and engines) the Keep was refused with the game's
+                // placement rules on, while -Only economy places it. Record what stands in the way, then try once more with the
+                // rules off, so the rest of the economy stage still runs (the refusal stays a FAIL).
+                string why = KeepPlacementState();
+                keep = Prefab(eMappers.MAPPER_KEEP1, KeepX, KeepY, 7, eStructs.STRUCT_KEEP_ONE, free: true, bypass: true);
+                Check("Economy fixture: the Keep is placed with the game's placement rules on (GitLab #31)", false,
+                      $"refused; {why}; with the placement rules off: {(keep > 0 ? "placed (keep " + keep + "), so the game's placement check refused it" : "refused as well")}");
+            }
             int yardId = Prefab(eMappers.MAPPER_STORES, StockpileX, StockpileY, 5, yard, free: true, bypass: true);
             if (keep <= 0 || yardId <= 0) throw new InvalidOperationException($"fixture failed: keep {keep}, stockpile {yardId}");
             GamePlayerManagerAPI.Instance.SetPlayerGold(1, 200);
             Note($"Fixture: keep {keep} at {KeepX},{KeepY}, free Stockpile {yardId} at {StockpileX},{StockpileY}, player 1 gold set to 200");
+        }
+
+        /// <summary>GitLab #31 diagnostics: placement flags, player 1's buildings and keeps, units on or next to the Keep's tiles.</summary>
+        private unsafe string KeepPlacementState()
+        {
+            var tiles = GameTileManagerAPI.Instance.TileManager;
+            var parts = new List<string>
+            {
+                $"placement flags: blocked {tiles.IsPlacementBlocked}, override in use {tiles.UsePlacementBlockedOverride} (value {tiles.PlacementBlockedOverrideValue}); validator {PlacementVerdict()}",
+                $"building limit code constant {BuildingLimit.Current()} (game {BuildingLimit.GameValue}), game type {GamePlayerManagerAPI.Instance.GetCurrentGameTypeMode()}",
+            };
+            var all = GameBuildingManagerAPI.Instance.GetBuildingsAsSpan();
+            var own = new List<string>();
+            int keeps = 0, alive = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].r_AliveState == AliveState.None) continue;
+                alive++;
+                if (all[i].r_PlayerIdOwner != 1) continue;
+                if (all[i].r_BuildingType >= eStructs.STRUCT_KEEP_ONE && all[i].r_BuildingType <= eStructs.STRUCT_KEEP_FIVE) keeps++;
+                if (own.Count < 12) own.Add($"{i + 1} {all[i].r_BuildingType} at {all[i].r_TilePositionXBegin},{all[i].r_TilePositionYBegin} {all[i].r_AliveState}");
+            }
+            parts.Add($"buildings in use {alive}; player 1 keeps {keeps}; player 1 buildings: {(own.Count == 0 ? "none" : string.Join(", ", own))}");
+            var units = GameUnitManagerAPI.Instance;
+            var near = new List<string>();
+            foreach (int id in units.GetAllAliveUnits())
+            {
+                var p = units.GetCurrentLocalTilePosition(id);
+                if (p.X >= KeepX - 2 && p.X <= KeepX + 8 && p.Y >= KeepY - 2 && p.Y <= KeepY + 8 && near.Count < 12)
+                    near.Add($"{id} {units.GetType(id)} p{units.GetOwner(id)} at {p.X},{p.Y}");
+            }
+            parts.Add($"units on or next to the Keep's tiles ({KeepX - 2}..{KeepX + 8}, {KeepY - 2}..{KeepY + 8}): {(near.Count == 0 ? "none" : string.Join(", ", near))}");
+            return string.Join("; ", parts);
         }
 
         private bool StockpileFunds(float now)

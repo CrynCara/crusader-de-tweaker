@@ -1,6 +1,20 @@
-Version 2.11.3
+Version 2.11.17
 
 Updated for SHC DE v2.8.2 and Script Extender 2.14.0 or newer!
+
+[b]2.11.4 to 2.11.14: multiplayer fixes and APIShared (not yet tested in a two-PC match)[/b]
+[list]
+[*][b]Miller with APIShared[/b] (2.11.14): with Serpens66's APIShared installed, the Miller's GoodYieldMultiplier now works through APIShared's worker production service (before, it did nothing while APIShared was installed). 3 = 3 bags of flour per trip, from the next map start.
+[*][b]Works with Script Extender 2.15[/b] (2.11.3 and older stop at the start of a game on Script Extender 2.15).
+[*][b]Works with APIShared's shared recruit hook[/b] (2.11.12): with Serpens66's APIShared installed, the recruit limits (MaxCount, RequiresHorse) register on its shared GameAction events instead of a second hook on the same game command; without it, nothing changes. CFG [Compatibility] GameActionHook = Own keeps the old hook. 2.11.13 makes the APIShared lookup reliable.
+[*][b]Everyone in a lobby needs the same Crusader DE Tweaker version[/b] (2.11.11): the Script Extender now refuses a player with another version or without the mod ("missing mods!").
+[*][b]Siege engine MaxCount[/b] (2.11.4): placing a siege tent (or a Mangonel / Ballista on a tower) over the cap is refused; in multiplayer a spawned engine is removed in every player's game, never in one only. Siege engines left the lobby MaxCount boxes until a two-PC test.
+[*][b]Auto Trade[/b] (2.11.5): -1 = keep what you set in the market (the new default; the old false / 0 / 0 default is converted); single player only.
+[*][b]RequiresHorse[/b] (2.11.6, 2.11.8): stable slots are linked the same way in every player's game; the setting goes back to the game's value when you leave a host-synced lobby.
+[*][b]Recruits[/b] (2.11.7): UnitHealthMultiplier and stable links reach recruited units on the game tick, the same in every game.
+[*][b]Host config sync[/b] (2.11.9): the host plays exactly the files it sent; a player on a version that plays the same files differently is refused.
+[*][b]Quieter and closer to the game[/b] (2.11.10): no log line per Demolisher / Sapper hit; with all structure multipliers at 1.0 building damage is the game's own; killing-pit Damage uses the Script Extender's value; the CFG file is read at game start (restart after editing it).
+[/list]
 
 [b]2.11.3: Engineer Speed is no longer replaced while Engineers work[/b]
 [list]

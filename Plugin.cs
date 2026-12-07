@@ -47,6 +47,9 @@ namespace CrusaderDETweaker
     // release DLLs (Mono.Cecil) found no other difference. BepInEx refuses to load us against an older SE and logs
     // "Could not load [Crusader DE Tweaker ...] because it has missing dependencies: 000shcdese (v2.14.0 or newer)".
     [BepInDependency(SHCDESE.BepInEx.Bootstrap.Plugin.PLUGIN_GUID, "2.14.0")]
+    // Soft dependency (2.11.12, GitLab #17): when Serpens66's APIShared is installed it loads first, so the recruit gate
+    // can register with its shared GameAction events (APISharedGameActionAdapter). Without it the mod works as before.
+    [BepInDependency("APIShared_Serp", BepInDependency.DependencyFlags.SoftDependency)]
     /// <summary>
     /// CRITICAL: Plugin GUID must match the folder name in BepInEx/plugins/
     /// 
@@ -113,14 +116,16 @@ namespace CrusaderDETweaker
 
         private bool _isInitialized;
 
-        // Unity frame pump for the transition dispatcher: recruited/transitioned units can only
-        // be modified after the native transformation completes, so per-unit work queued by
-        // OnUnitTransition is drained here, on a later frame.
+        // 2.11.7 (GitLab #13): nothing runs here any more. The transition dispatcher drains on the game tick
+        // (SE OnTick) and the host config sync check runs from Config.Core.FrameDriver, because this component's
+        // Update may never run in SHCDE (FWP-C-06). The one log line answers that question in LogOutput.log.
+        private bool _updateLogged;
+
         private void Update()
         {
-            // Fully qualified: inside this class, bare "Config" binds to BaseUnityPlugin.Config.
-            CrusaderDETweaker.Config.Core.UnitTransitionDispatcher.Drain();
-            CrusaderDETweaker.Config.Sync.ConfigSyncManager.Tick();
+            if (_updateLogged) return;
+            _updateLogged = true;
+            Logger.LogInfo("[Frame] Plugin.Update is running (probe only; the frame driver does the work).");
         }
 
         private void Awake()
@@ -132,6 +137,16 @@ namespace CrusaderDETweaker
             // Multiplayer host config sync: SE requires lobby-settings registration during Awake.
             // The package itself is built later (ConfigSyncManager.Initialize), once the files exist.
             CrusaderDETweaker.Config.Sync.ConfigSyncManager.Register(this);
+
+            // Once-a-frame work (host config sync checks) on its own GameObject; see Config/Core/FrameDriver.cs.
+            try
+            {
+                CrusaderDETweaker.Config.Core.FrameDriver.Create();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Frame driver could not be created (host config sync role checks will not run): {ex.Message}");
+            }
 
             SHCDESE.API.LowLevel.CrusaderLibrary.Instance.LibraryLoaded += _ => CrusaderLibrary_LibraryLoaded();
         }
@@ -194,7 +209,7 @@ namespace CrusaderDETweaker
                 // surfaces a regression immediately in the log if core logic ever breaks.
                 CrusaderDETweaker.Tests.CoreTestRunner.RunAllTests();
 
-                // In-game integration test, only when launched by scripts/test_headless.ps1
+                // In-game integration test, only when the shared self-test runner starts the game with -cdt-selftest (scripts/test_headless.ps1 delegates to it)
                 // (-batchmode -cdt-selftest <result>); a normal launch returns immediately.
                 CrusaderDETweaker.Tests.HeadlessSelfTest.StartIfRequested();
 

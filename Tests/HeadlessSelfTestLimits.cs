@@ -5,7 +5,7 @@
 //
 // WHAT IT DOES:
 //   A. Editor map, first in the run (LimitsStage): the game's 3000 and both master switches off on a new map (the game's
-//      reset behind GitLab #1); the GameplaySettings file (LimitConfigured, written by scripts/test_headless.ps1) applied
+//      reset behind GitLab #1); the GameplaySettings file (LimitConfigured, written by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits)) applied
 //      through the session-start path; the pool still there after LimitTicks ticks and the per-player limits the game
 //      recomputes every tick (0xCBD90) following it (mode 0: both = pool); -1 and map unload putting 3000 back; spawning
 //      stopping exactly at a small pool.
@@ -31,7 +31,7 @@
 // that reads it in memory and must match the RVA, otherwise that check is skipped with a note.
 //
 // IMPORTANT FOR AI AGENTS:
-// - Keep LimitConfigured in sync with scripts/test_headless.ps1 (["Army Size"] UnitLimit = 4000; ["Gameplay Options"]
+// - Keep LimitConfigured in sync with the shared runner (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits) (["Army Size"] UnitLimit = 4000; ["Gameplay Options"]
 //   ImprovedSpearman = true with both master switches false, so the raise under test is the mod's own).
 // - A check that cannot be measured is a "SKIP" note, never a PASS.
 //
@@ -321,7 +321,10 @@ namespace CrusaderDETweaker.Tests
             int over = global::GameData.scenario?.gameOverState ?? 0;
             if (_skStep == 4 && over > 0 && !director.SimRunning)
             {
-                // The test's own spawns ended the match (not the mod): the phases left are skipped.
+                // The match ended during the phases: the phases left are skipped. GitLab #33: record who still has a keep and a
+                // lord, and the phase's own units, so a defeat can be traced to the test's spawns or to the map / AI.
+                Note($"Skirmish over at tick {tick} (game over state {over}): {PlayerHeads()}" +
+                     (_spear >= 0 && _spear < _spearPhases.Length ? $"; phase spearman {_spearPhases[_spear].Unit} at {Pos(_spearPhases[_spear].Unit)}, enemy Pikeman {_spearPhases[_spear].Target} at {Pos(_spearPhases[_spear].Target)}" : ""));
                 for (int i = _spear; i < _spearPhases.Length; i++)
                     _spearPhases[i].Detail = $"SKIP (the skirmish ended at tick {tick}: game over state {over}, {(over == 1 ? "victory" : "defeat")}, during phase {_spear + 1})";
                 Note($"Spearman phase '{_spearPhases[_spear].Name}': {_spearPhases[_spear].Detail}");
@@ -389,10 +392,40 @@ namespace CrusaderDETweaker.Tests
 
         private static unsafe int Read(ulong va) => va != 0 ? *(int*)va : -1;
 
+        /// <summary>GitLab #33: every player's keeps (type, first tile, state) and lords (id, tile, health) in one line.</summary>
+        private static unsafe string PlayerHeads()
+        {
+            var keeps = new Dictionary<int, List<string>>();
+            var all = GameBuildingManagerAPI.Instance.GetBuildingsAsSpan();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].r_AliveState == AliveState.None) continue;
+                if (all[i].r_BuildingType < eStructs.STRUCT_KEEP_ONE || all[i].r_BuildingType > eStructs.STRUCT_KEEP_FIVE) continue;
+                int owner = all[i].r_PlayerIdOwner;
+                if (!keeps.TryGetValue(owner, out var list)) keeps[owner] = list = new List<string>();
+                list.Add($"{all[i].r_BuildingType.ToString().Replace("STRUCT_", "")} {i + 1} at {all[i].r_TilePositionXBegin},{all[i].r_TilePositionYBegin} {all[i].r_AliveState}");
+            }
+            var units = GameUnitManagerAPI.Instance;
+            var lords = new Dictionary<int, List<string>>();
+            foreach (int id in units.GetAllAliveUnits())
+            {
+                if (id <= 0 || units.GetType(id) != eChimps.CHIMP_TYPE_LORD) continue;
+                int owner = units.GetOwner(id);
+                if (!lords.TryGetValue(owner, out var list)) lords[owner] = list = new List<string>();
+                list.Add($"{id} at {Pos(id)} health {units.GetCurrentHealth(id)}");
+            }
+            var parts = new List<string>();
+            foreach (int owner in keeps.Keys.Concat(lords.Keys).Distinct().OrderBy(o => o))
+                parts.Add($"player {owner}: keep {(keeps.TryGetValue(owner, out var k) ? string.Join(", ", k) : "none")}, lord {(lords.TryGetValue(owner, out var l) ? string.Join(", ", l) : "none")}");
+            if (!keeps.ContainsKey(1) && !lords.ContainsKey(1)) parts.Insert(0, "player 1: keep none, lord none");
+            return parts.Count == 0 ? "no keeps, no lords" : string.Join("; ", parts);
+        }
+
         private unsafe void SkirmishStartChecks()
         {
             var players = GamePlayerManagerAPI.Instance;
             int mode = Read(_modeVA), pool = Read(_poolVA), otherPool = _poolVA != 0 && _poolVA == _module + PoolRva ? Read(_module + OtherPoolRva) : -1;
+            Note($"Limits skirmish players at tick {(global::Director.instance.getSimTickCount())} (GitLab #33): {PlayerHeads()}");
             Note($"Limits skirmish running at tick {(global::Director.instance.getSimTickCount())}: game type {players.GetCurrentGameTypeMode()}, game mode {mode}, " +
                  $"unit limit {pool}, other pool (RVA 3668E38) {otherPool}; AdvancedOptions {players.IsAdvancedOptionsEnabled()}, " +
                  $"AdvancedSkirmishOptions {players.IsAdvancedSkirmishOptionsEnabled()}, ImprovedSpearman {players.IsImprovedSpearman()}");
@@ -499,7 +532,11 @@ namespace CrusaderDETweaker.Tests
             {
                 var units = GameUnitManagerAPI.Instance;
                 int lord = units.GetAllAliveUnits().FirstOrDefault(id => id > 0 && units.GetOwner(id) == 1 && units.GetType(id) == eChimps.CHIMP_TYPE_LORD);
-                if (lord <= 0) return dirs.ToArray();
+                if (lord <= 0)
+                {
+                    if (_spear == 0) Note($"Player 1 has neither a keep nor a lord at tick {(global::Director.instance.getSimTickCount())} (GitLab #33): {PlayerHeads()}");
+                    return dirs.ToArray();
+                }
                 var l = units.GetCurrentLocalTilePosition(lord);
                 fromX = l.X; fromY = l.Y;
             }

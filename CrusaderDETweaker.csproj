@@ -141,6 +141,9 @@
     <Compile Include="Config\Core\IConfigSystem.cs" />
     <Compile Include="Config\Core\StableTracking.cs" />
     <Compile Include="Config\Core\GameCode.cs" />
+    <Compile Include="Config\Core\APISharedMillerOutput.cs" />
+    <Compile Include="Config\Core\AutoTrade.cs" />
+    <Compile Include="Config\Core\FrameDriver.cs" />
     <Compile Include="Config\Core\GoodYield.cs" />
     <Compile Include="Config\Core\MillerFlourPatch.cs" />
     <Compile Include="Config\Core\SkirmishStartingTroops.cs" />
@@ -233,6 +236,7 @@
     <Compile Include="Tests\ConfigSyncTest.cs" />
     <Compile Include="Tests\TemplateBaselineTest.cs" />
     <Compile Include="Tests\EconomyTest.cs" />
+    <Compile Include="Tests\GameActionGateTest.cs" />
     <Compile Include="Tests\TeamColorsTest.cs" />
     <Compile Include="Tests\ApothecaryHealingTest.cs" />
     <Compile Include="Tests\LobbyMaxCountsTest.cs" />
@@ -240,11 +244,13 @@
     <Compile Include="Tests\HeadlessSelfTest.Healing.cs" />
     <Compile Include="Tests\HeadlessSelfTest.LobbyCaps.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Economy.cs" />
+    <Compile Include="Tests\HeadlessSelfTest.Placement.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Production.cs" />
     <Compile Include="Tests\HeadlessSelfTestLimits.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Pools.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Engines.cs" />
     <Compile Include="Tests\HeadlessSelfTest.EngineerSpeed.cs" />
+    <Compile Include="Tests\HeadlessSelfTest.Recruit.cs" />
     <Compile Include="Data\ProjectileType.cs" />
     <Compile Include="Data\StructureCategories.cs" />
     <Compile Include="Data\StructureTypeHelpers.cs" />
@@ -262,6 +268,7 @@
     <Compile Include="Config\BepInEx\Systems\Handlers\RangedDamageMultiplierHandler.cs" />
     <Compile Include="Config\BepInEx\Systems\Handlers\StructureDamageMultiplierHandler.cs" />
     <Compile Include="Config\BepInEx\Systems\Handlers\UnitCapHandler.cs" />
+    <Compile Include="Config\BepInEx\Systems\Handlers\APISharedGameActionAdapter.cs" />
     <Compile Include="Config\BepInEx\Systems\Handlers\MakeTroopRecruitHook.cs" />
     <Compile Include="Config\BepInEx\Systems\Handlers\BuildingCapHandler.cs" />
     <Compile Include="Config\BepInEx\Systems\Handlers\StructureTypeDetector.cs" />

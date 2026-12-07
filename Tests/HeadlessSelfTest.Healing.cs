@@ -18,7 +18,7 @@
 //      to 10 the same healer heals 10 per heal.
 //   The range stage later also checks that real projectile hits stamp combat (shooter and target).
 //
-// IMPORTANT FOR AI AGENTS: keep the constants in sync with scripts/test_headless.ps1.
+// IMPORTANT FOR AI AGENTS: keep the constants in sync with the shared runner (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits).
 //
 using System;
 using System.Collections.Generic;
@@ -35,7 +35,7 @@ namespace CrusaderDETweaker.Tests
 {
     internal sealed partial class HeadlessSelfTest
     {
-        // Written into the GameplaySettings file by scripts/test_headless.ps1 (["Apothecary Healing"]).
+        // Written into the GameplaySettings file by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) (["Apothecary Healing"]).
         internal const int HealTestPercent = 10, HealTestRadius = 8, HealTestInterval = 50, HealTestOutOfCombat = 200;
         // Written into CrusaderDETweaker_GlobalMultipliers.cfg by the runner.
         internal const float BedouinHealTestMultiplier = 0f;

@@ -39,8 +39,8 @@ Check it worked: [b]BepInEx\LogOutput.log[/b] contains "Loading [Crusader DE Twe
 [/list]
 [b]-1[/b] means "use the game's value". Put -1 back to undo a change, or delete a config file to regenerate it with defaults.
 
-[b]3. Change something without restarting[/b]
-Open [b]CrusaderDETweaker_GlobalMultipliers.cfg[/b] and set, for example, [b]UnitHealthMultiplier = 1.5[/b]. Most multipliers apply while the game is running, no restart needed.
+[b]3. Global multipliers[/b]
+Open [b]CrusaderDETweaker_GlobalMultipliers.cfg[/b] and set, for example, [b]UnitHealthMultiplier = 1.5[/b]. The file is read when the game starts: restart the game after editing it (before 2.11.10 this guide said most multipliers applied while the game was running; the mod never re-read the file).
 
 [b]4. Gameplay settings (siege, stealth, trade prices)[/b]
 [b]CrusaderDETweaker_GameplaySettings.toml[/b] is applied at every session start: new game, trail / campaign map, and loading a saved game. Example, cheaper bows at the market:
@@ -75,7 +75,7 @@ Example: [b]C:\Program Files (x86)\Steam\steamapps\common\Stronghold Crusader De
 
 Files:
 [list]
-[*]CrusaderDETweaker_GlobalMultipliers.cfg - Real-time global multipliers
+[*]CrusaderDETweaker_GlobalMultipliers.cfg - Global multipliers (read at game start)
 [*]CrusaderDETweaker_GameplaySettings.toml - Gameplay flags, siege, stealth, team colors, trade prices, auto-trade
 [*]CrusaderDETweaker_Units.toml - Per-unit stats (health, speed, cost, weapon/armor requirements, max count)
 [*]CrusaderDETweaker_Structures.toml - Per-structure stats (health, cost, housing, max count)
@@ -106,11 +106,14 @@ Game Defaults → TOML Configs → CSV Matrices → BepInEx Multipliers
 
 
 [size=5][b]1. CrusaderDETweaker_GlobalMultipliers.cfg[/b][/size]
-[b]Global multipliers[/b] - most apply in real-time without a game restart.
+[b]Global multipliers[/b] - read when the game starts; restart the game after editing this file. They scale the game's values while you play (damage as it is dealt, health as units appear).
 
 [code]
 [Debug]
-DebugLogging = false   # Enable step-by-step logging for all event hooks. Real-time. High log volume — use only when diagnosing issues.
+DebugLogging = false   # Enable step-by-step logging for all event hooks. High log volume - use only when diagnosing issues.
+
+[Compatibility]
+GameActionHook = Auto   # Auto = APIShared's shared GameAction events when installed, else the mod's own hook; Own = always the own hook (2.11.12)
 
 [Multipliers]
 # Unit Multipliers
@@ -138,6 +141,10 @@ DiseaseDamageMultiplier = 1.0              # Scales all three disease damage tie
 [/code]
 
 [b]Multipliers stack.[/b] Example: WallDamageTakenMultiplier = 0.5 and StructureDamageTakenMultiplier = 2.0 → walls take 1.0× damage (0.5 × 2.0).
+
+[b][Compatibility] GameActionHook[/b] (new in 2.11.12) - how the recruit limits (MaxCount, RequiresHorse) catch a recruit request. [b]Auto[/b] (default): when Serpens66's APIShared is installed with its shared GameAction events, the mod registers there instead of putting its own hook on the game's recruit command, so it works together with mods such as UnitLimit and UnitCosts on one hook; without APIShared (or with one that lacks those events) the mod uses its own hook as before. [b]Own[/b]: always the mod's own hook (the behaviour before 2.11.12). Both decide the same way: the same requests are refused or trimmed. The log says which one is used ([b][UnitCaps] Recruit gate registered with APIShared's shared GameAction events[/b] or [b]MakeTroop recruit-cap hook installed[/b]). This setting is not sent to other players.
+
+[b]UnitHealthMultiplier[/b] scales a unit's maximum health when it appears: spawned units at once, recruited soldiers (Barracks, Mercenary Post) and assigned workers on the next game tick (2.11.7; before, on the next screen frame, which in multiplayer could be a different game tick in each player's game). The unit starts at full (scaled) health.
 
 [size=5][b]2. CrusaderDETweaker_GameplaySettings.toml[/b][/size]
 [b]Gameplay-wide settings[/b] — covers siege engines, stealth, gates, flags, team colors, skirmish starting troops, trade, and auto-trade.
@@ -370,16 +377,18 @@ STORED_METAL_ARMOUR    290    150
 
 [b]Auto Trade[/b]
 
-Automatically buy/sell goods via the market at map start. Requires a Trade Post.
+Sets the market's auto-trade for a good at every session start and when your Marketplace is built. [b]Single player only:[/b] in multiplayer the file is not applied (it would change your own game only and break the match); use the market there. Every value is [b]-1 = no override[/b] by default (2.11.5): what you set in the market stays.
 [list]
-[*][b]BuyLevel[/b] — auto-buy when stock falls BELOW this amount (0 = disabled)
-[*][b]SellLevel[/b] — auto-sell when stock rises ABOVE this amount (0 = disabled)
+[*][b]Enabled[/b] - true / false switches auto-trade for this good on / off; -1 leaves the good alone (BuyLevel and SellLevel are then ignored)
+[*][b]BuyLevel[/b] - auto-buy when stock falls BELOW this amount (0 = no buying); -1 = keep the market's value
+[*][b]SellLevel[/b] - auto-sell when stock rises ABOVE this amount (0 = no selling); -1 = keep the market's value
 [/list]
+Before 2.11.5 every good was written as Enabled = false, BuyLevel = 0, SellLevel = 0, which switched off auto-trade set in the market. At the next launch exactly that old default is changed to -1 in your file; any other value you wrote is kept.
 [code]
 ["Auto Trade".STORED_WOOD_PLANKS]
-Enabled = false
-BuyLevel = 0
-SellLevel = 0
+Enabled = -1
+BuyLevel = -1
+SellLevel = -1
 
 ["Auto Trade".STORED_SWORDS]
 Enabled = true
@@ -422,9 +431,9 @@ MaxCount = -1                      # -1 = unlimited (default)
 [*][b]ArmorType[/b] — Armor resource: STORED_METAL_ARMOUR, STORED_LEATHER_ARMOUR, or [b]"NONE"[/b].
 [*][b]KnightRunSpeedBonus / ArabHorsemanRunSpeedBonus / BedouinCamelLancerRunSpeedBonus / BedouinHeavyCamelRunSpeedBonus[/b] (only in that unit's section) — how much faster the mounted unit is while it runs. [b]Higher = faster[/b], the opposite of Speed; the game's value is 2 for all four. 0 = walking pace. Gains get smaller as the value rises (traced in the game code). Values of 32768 and above count as negative and stop the unit while it runs, so stay well below that. It does not change a normal move order: a Knight walked 20 tiles in the same time at 0, 2 and 8 (311-315 ticks, measured in game); the game applies the bonus only in one AI state of the unit.
 [*][b]ShieldHealth[/b] — Bedouin Demolisher only: shield durability (game default 40000). The game stores it in 16 bits, so [b]65535 is the maximum[/b]; a larger value is clamped to 65535 and a warning is logged.
-[*][b]RequiresHorse[/b] — When true, hiring needs a free stable horse and the unit occupies that stable slot until it dies. Add [b]RequiresHorse = true[/b] to any recruitable unit's section: Barracks units are checked by the game itself, Mercenary Post units (Horse Archer, Camel Lancer, Heavy Camel, ...) by the mod at hire time (the hire is refused when no horse is free; a batch request is trimmed to the free horses). The Mercenary Post hover shows no horse icon - that UI is hard-wired to the Barracks.
-[*][b]GoodYieldMultiplier[/b] (workers only, new in 2.10.0) - how many goods a worker carries back per work cycle, as a multiple of the game's amount: [b]2[/b] = twice as much, [b]0.5[/b] = half, [b]-1[/b] or [b]1[/b] = the game's amount. Greater than 0, at most 100. Fractions add up over the trips: 1.25 on a trip of 3 gives 3, 4, 4, 4. The game's productivity bonus is added on top of the multiplied amount, and one trip is at most 32767. Workers: Woodcutter, Fletcher, Hunter, Quarry Grunt (stone), Pitchman, Wheat / Hops / Apple / Dairy farmer, Miller, Baker, Brewer, Poleturner, Blacksmith, Armourer, Tanner, Miner (iron; [b]CHIMP_TYPE_MINER2[/b]). The Quarry Mason, the quarry Ox and [b]CHIMP_TYPE_MINER1[/b] never deliver goods themselves, so they do not get the setting. Measured in game: a Woodcutter with GoodYieldMultiplier = 2 carried 24 planks instead of 12, and the Stockpile gained exactly 24 wood. [b]Quarry Grunt and Miller (fixed in 2.11.1; before, both settings did nothing):[/b] the quarry's stone reaches the Stockpile on its ox, 8 stones per trip in the game, and the Quarry Grunt's multiplier now sets that load (3 = 24 stones per ox trip, plus the productivity bonus). The ox only leaves with 8 or more, so below 1 an ox trip still carries 8. The Miller now delivers its multiplied flour (3 = 3 bags per trip); the game itself always delivers exactly 1, so while the Miller's multiplier is not 1 the productivity bonus reaches the Miller as well. Measured in game: an ox trip delivered 8 stones with the game's value and 24 with GoodYieldMultiplier = 3 (2.11.0: 8); a Miller trip delivered 1 flour with the game's value and 3 with 3 (2.11.0: 1).
-[*][b]MaxCount[/b] — Limit on units of this type alive at once for the local player. [b]-1[/b] = unlimited (default), [b]0[/b] = disabled (cannot be recruited at all), [b]>0[/b] = max alive at once. Recruiting at/over the cap is refused up front (no gold spent); a request for more than the remaining room is trimmed to fit. A value typed into the lobby tab replaces this one (see "Limits in the lobby (MaxCount)").
+[*][b]RequiresHorse[/b] — When true, hiring needs a free stable horse and the unit occupies that stable slot until it dies. Add [b]RequiresHorse = true[/b] to any recruitable unit's section: Barracks units are checked by the game itself, Mercenary Post units (Horse Archer, Camel Lancer, Heavy Camel, ...) by the mod at hire time (the hire is refused when no horse is free; a batch request is trimmed to the free horses). The Mercenary Post hover shows no horse icon - that UI is hard-wired to the Barracks. Multiplayer (2.11.6, not yet tested in a two-PC match): every player's game links the units of every human player to their stables in the same way, so the stables stay the same in every game (before, each game linked only its own player's units). Like every other stat it returns to the game's value when you leave a host-synced lobby or remove the line (2.11.8; before, a unit once set to true kept needing a horse until the game was restarted).
+[*][b]GoodYieldMultiplier[/b] (workers only, new in 2.10.0) - how many goods a worker carries back per work cycle, as a multiple of the game's amount: [b]2[/b] = twice as much, [b]0.5[/b] = half, [b]-1[/b] or [b]1[/b] = the game's amount. Greater than 0, at most 100. Fractions add up over the trips: 1.25 on a trip of 3 gives 3, 4, 4, 4. The game's productivity bonus is added on top of the multiplied amount, and one trip is at most 32767. Workers: Woodcutter, Fletcher, Hunter, Quarry Grunt (stone), Pitchman, Wheat / Hops / Apple / Dairy farmer, Miller, Baker, Brewer, Poleturner, Blacksmith, Armourer, Tanner, Miner (iron; [b]CHIMP_TYPE_MINER2[/b]). The Quarry Mason, the quarry Ox and [b]CHIMP_TYPE_MINER1[/b] never deliver goods themselves, so they do not get the setting. Measured in game: a Woodcutter with GoodYieldMultiplier = 2 carried 24 planks instead of 12, and the Stockpile gained exactly 24 wood. [b]Quarry Grunt and Miller (fixed in 2.11.1; before, both settings did nothing):[/b] the quarry's stone reaches the Stockpile on its ox, 8 stones per trip in the game, and the Quarry Grunt's multiplier now sets that load (3 = 24 stones per ox trip, plus the productivity bonus). The ox only leaves with 8 or more, so below 1 an ox trip still carries 8. The Miller now delivers its multiplied flour (3 = 3 bags per trip); the game itself always delivers exactly 1, so while the Miller's multiplier is not 1 the productivity bonus reaches the Miller as well. Measured in game: an ox trip delivered 8 stones with the game's value and 24 with GoodYieldMultiplier = 3 (2.11.0: 8); a Miller trip delivered 1 flour with the game's value and 3 with 3 (2.11.0: 1). [b]With APIShared (2.11.14):[/b] Serpens66's APIShared (0.52 or newer) takes over the Miller's flour pickup and drop-off in the game's code, so the mod hands the Miller's multiplier to APIShared's worker production service instead (log: "GoodYieldMultiplier 3 handed to APIShared"). APIShared multiplies the Miller's flour output of 1 (3 = 3 bags per trip; fractions add up over the trips) without the productivity bonus, and a changed value applies from the next map start. If APIShared reports it cannot start a map with the value, the mod withdraws it so the map still starts; the Miller then delivers 1 flour and the log says why. In 2.11.13 and older the Miller's multiplier did nothing while APIShared was installed. The other workers, the Quarry Grunt included, are not affected by APIShared (measured with APIShared 0.84.0).
+[*][b]MaxCount[/b] — Limit on units of this type alive at once for the local player. [b]-1[/b] = unlimited (default), [b]0[/b] = disabled (cannot be recruited at all), [b]>0[/b] = max alive at once. Recruiting at/over the cap is refused up front (no gold spent); a request for more than the remaining room is trimmed to fit. A value typed into the lobby tab replaces this one (see "Limits in the lobby (MaxCount)"). [b]Siege engines[/b] (2.11.4): placing a siege tent, or a Mangonel / Ballista on a tower, is refused once your engines of that type plus your tents still being built reach MaxCount, so no gold is spent on an engine that would be removed. [b]Multiplayer[/b] (2.11.4, not yet tested in a two-PC match): recruiting and placement over your MaxCount are refused in your own game, as in single player. A unit that appears without being recruited (a siege engine leaving its tent) is removed in every player's game for every human player, but only with a value that is the same for everyone: a lobby value, or the host's file while "Players who join use my configs" is on. Your own file's value alone does not remove such units in multiplayer (the log says so once per unit type), because removing a unit in one player's game only would make the games go out of sync.
 [*][b]AttackRange[/b] (ranged units only, new in 2.8.0) - how far the unit picks targets and, for normal arrows, bolts, stones and siege shots, how far the projectile flies, in [b]map tiles[/b]. The [b]# Default:[/b] comment shows the game's current range. Maximum 32767 (larger values are clamped with a warning). Units: Archer, Arabian Bow (Arab archer), Horse Archer, Crossbowman, Slinger, Fire Thrower (grenadier), Bedouin Ambusher, Bedouin Skirmisher, Catapult, Trebuchet, Mangonel, Ballista, Arabian Ballista. While [b]EngageRange[/b] is -1, the distance at which idle units react is scaled with AttackRange (game value x your AttackRange / game AttackRange), so a higher AttackRange really makes idle soldiers start shooting from farther away (2.9.1).
 [*][b]AttackRange on siege engines[/b] (fixed in 2.11.0, GitHub #5) - the Catapult, Trebuchet, Mangonel, Ballista and Arabian Ballista now fire from your AttackRange, higher or lower than the game's. Before, the game's own range (Catapult 75, Trebuchet 85, Mangonel 70, Ballista 85, Arabian Ballista 54 tiles) still decided when they fired, so a raised value did nothing and a lowered one did nothing against buildings. For engines AttackRange is [b]1 to 127[/b] tiles (a larger value is lowered to 127, with a warning in the log). Measured in game (engine crewed by Engineers, enemy target due east, distance of the first shot): Catapult 75 tiles with the game's range, 90 with AttackRange 90, 70 with AttackRange 70; Trebuchet 85, 100 with 100; Mangonel 70, 85 with 85; Ballista 85, 100 with 100; Arabian Ballista 54, 77 with 77. Before the fix every one of them still fired from its game range. Limits: Catapults and Trebuchets owned by the computer pick their targets in their own code, which AttackRange does not change (not tested: in the map editor a computer-owned Catapult did not fire at all). A Mangonel of a human player only aims at Engineers and siege engines on its own (game behaviour); give it an order for anything else.
 [*][b]EngageRange[/b] (ranged units only, new in 2.8.0, reworked in 2.9.1) - in [b]map tiles[/b]: how far away an enemy can be when an idle unit notices it and starts to engage. The [b]# Default:[/b] comment shows the game's value: 50 tiles for archers, crossbowmen, Arabian bows, slingers, fire throwers and skirmishers, 54 for horse archers and Bedouin heavy camels; for the siege engines see below. [b]-1[/b] = the game's value, scaled with AttackRange when you set one. EngageRange does not change how far the unit can shoot: an enemy noticed beyond AttackRange is only shot once it comes within AttackRange (measured: EngageRange 80 with the game's AttackRange 54 still first shot at 48 tiles). An idle unit never walks toward an enemy because of EngageRange. Measured with an idle Crossbowman and an enemy that does not move: AttackRange 62 / EngageRange 58 shot at 56, 58 and 60 tiles and ignored the enemy at 62, 64 and 66; AttackRange 58 / EngageRange 62 shot at 56 and 58 and ignored it from 60 on. So a unit reacts a little beyond its EngageRange (the game's second check is 8 percent farther), but only shoots within AttackRange. Maximum 4000 tiles. Units: Archer, Arabian Bow, Horse Archer, Crossbowman, Slinger, Fire Thrower, Bedouin Skirmisher, Bedouin Heavy Camel, Ballista, Arabian Ballista, Mangonel. [b]Siege engines that aim on their own (Ballista, Arabian Ballista, Mangonel; 2.11.2):[/b] EngageRange is how far the engine aims and shoots on its own, at most its AttackRange (it cannot fire farther, so a larger value is lowered to AttackRange, with a warning in the log). The [b]# Default:[/b] shows that distance with the game's values: Ballista 85, Arabian Ballista 54, Mangonel 70. With -1 the engine aims on its own as far as its AttackRange reaches. Measured in game (an idle engine crewed by Engineers, an enemy moved closer one tile at a time, distance of the first shot): Arabian Ballista with AttackRange 75 / EngageRange 75: 75 (2.11.1: 45), with 75 / 60: 60 (2.11.1: no shot down to 40); Mangonel with AttackRange 67: 67 with EngageRange -1 and with 67, 55 with EngageRange 55 (2.11.1: 67, it had no EngageRange); Ballista with EngageRange 70: 70; with the game's values 85, 54 and 70. The Catapult and Trebuchet have no such check in the game's code, so they do not get the setting.
@@ -505,13 +514,13 @@ CHIMP_TYPE_ARCHER,2500,2500,2500,2500
 [size=5][b]Multiplayer: host config sync[/b][/size]
 [b]New in 2.7.0, not yet tested in a real multiplayer match.[/b] In a multiplayer lobby, everyone plays with the [b]host's[/b] Crusader DE Tweaker configs. Nobody has to copy config files before a match.
 
-[b]What is sent:[/b] the host's Units, Structures and GameplaySettings files, all 7 damage matrices, and the [b][Multipliers][/b] values of the CFG file ([b][Debug][/b] stays local). The host's files as they were when the host started the game: after editing configs, the host restarts the game before opening the lobby.
+[b]What is sent:[/b] the host's Units, Structures and GameplaySettings files, all 7 damage matrices, and the [b][Multipliers][/b] values of the CFG file ([b][Debug][/b] stays local). The host's files as they were when the host started the game: after editing configs, the host restarts the game before opening the lobby. Since 2.11.9 the host also plays exactly those launch-time files while hosting with sync on (a copy in [b]{GameDir}\BepInEx\config\CrusaderDETweaker\HostSnapshot\[/b]), so an edit made after starting the game can no longer give the host other values than the players.
 
 [b]The switch:[/b] open the lobby's [b]Mod Options[/b] window, tab [b]Crusader DE Tweaker[/b]. [b]Players who join use my configs[/b] is on by default and only the host can change it; players see it greyed out. Turning it off (or on) in the lobby takes effect for everyone immediately.
 
 [b]Your own files are never changed.[/b] A player's copy of the host's files is stored in [b]{GameDir}\BepInEx\config\CrusaderDETweaker\HostSync\[/b] and used only for that lobby's matches. The multiplier values are applied in memory, the CFG file is not saved. When you leave the lobby, the match ends, or the host turns sync off, your own configs apply again, no restart needed. One exception: a GameplaySettings value your own file leaves at "no override" (a [b]false[/b] gameplay option, a [b]0[/b] trade price) may keep the host's value until you restart the game.
 
-[b]Versions:[/b] host and players need the same major.minor version (for example 2.7.0 and 2.7.1 work together; 2.7 and 2.8 do not). A host on an older version, or without the mod, sends nothing: everyone keeps their own configs.
+[b]Versions:[/b] use the same Crusader DE Tweaker version on every PC. Host and players need the same major.minor version (2.7 and 2.8 do not work together), and since 2.11.9 a different patch version (2.11.9 and 2.11.10) works only when both play the same files the same way; otherwise the player's own configs apply and the tab says "these play differently". A host older than 2.11.9 does not say, so its configs are refused by 2.11.9 and later unless the version is exactly the same. [b]Since 2.11.11 the Script Extender checks this in the lobby:[/b] the mod tells it that it changes the game in multiplayer (NetworkMode 1), so a player who joins without Crusader DE Tweaker, with a different version of it, or a lobby whose host lacks it, gets the Script Extender's "missing mods!" message and cannot join (the log says which mod and versions). Before, the Script Extender treated the mod as client-side and let players with other versions, or without it, join. A host on an older version, or without the mod, sends nothing: everyone keeps their own configs.
 
 [b]Status line[/b] in the tab:
 [list]
@@ -526,7 +535,7 @@ Single player and skirmish are not affected.
 
 
 [size=5][b]Limits in the lobby (MaxCount)[/b][/size]
-[b]New in 2.10.0.[/b] The [b]Crusader DE Tweaker[/b] tab of the [b]Mod Options[/b] window (the Script Extender's Mod Options button on the skirmish and multiplayer lobby screens) lists every recruitable unit and siege engine and every building, each with a box:
+[b]New in 2.10.0.[/b] The [b]Crusader DE Tweaker[/b] tab of the [b]Mod Options[/b] window (the Script Extender's Mod Options button on the skirmish and multiplayer lobby screens) lists every recruitable unit and every building, each with a box (siege engines are not in the tab since 2.11.4, until a two-PC multiplayer test passes; set their MaxCount in the Units file):
 [list]
 [*][b]empty[/b] = use the MaxCount of the Units / Structures file
 [*][b]-1[/b] = no limit in this lobby, even if the file has one
@@ -544,11 +553,11 @@ Single player and skirmish are not affected.
 [size=5][b]Quick Tips[/b][/size]
 [list]
 [*][b]TOML and CSV changes require a game restart[/b]
-[*][b]Most CFG settings apply in real-time[/b] — multipliers require no restart (fire/heal multipliers are the exception)
+[*][b]CFG changes also require a game restart[/b] (the file is read at game start)
 [*][b]Delete a config file to reset it[/b] — it will be regenerated with defaults on next launch
 [*][b]Multipliers stack[/b] — UnitMeleeDamageTakenMultiplier and StructureDamageTakenMultiplier both apply independently
 [*][b]Minimum damage is always 1[/b] — setting multipliers to 0 still results in 1 damage
 [*][b]Wall costs[/b] use multipliers in the CFG, not values in the TOML
-[*][b]Auto Trade[/b] requires a Trade Post and is re-applied at every session start (including a loaded save)
+[*][b]Auto Trade[/b] requires a Trade Post, is re-applied at every session start (including a loaded save) in single player, and -1 keeps the market's setting
 [*][b]Check BepInEx\LogOutput.log[/b] in the game directory for errors
 [/list]

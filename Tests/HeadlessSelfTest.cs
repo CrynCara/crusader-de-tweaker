@@ -2,7 +2,7 @@
 //
 // PURPOSE: Opt-in in-game integration test for features the on-load suites cannot reach (they use mocks):
 //          team colours on the real game palettes / UI tables, and Speed values above the Script
-//          Extender's 6 on real units. Started only by scripts/test_headless.ps1:
+//          Extender's 6 on real units. Started only by the shared runner (scripts/test_headless.ps1 delegates to it):
 //            Stronghold Crusader Definitive Edition.exe -batchmode ... -cdt-selftest "<result.txt>"
 //          Without that flag (every normal launch) Create() returns at once and nothing runs.
 //
@@ -41,6 +41,8 @@
 //      with EngageRange below AttackRange. "-cdt-selftest-only engines" (test_headless.ps1 -Only engines) runs only this.
 //   5c. Engineer walk speed (Tests/HeadlessSelfTest.EngineerSpeed.cs, Nexus report 2026-11-06): runs only with
 //      "-cdt-selftest-only speed" (test_headless.ps1 -Only speed).
+//   5d. Recruit gate on its two GameAction paths (Tests/HeadlessSelfTest.Recruit.cs, 2.11.12, GitLab #17): runs only with
+//      "-cdt-selftest-only recruit" (test_headless.ps1 -Only recruit, which launches twice: GameActionHook Auto, then Own).
 //   6. Economy (Tests/HeadlessSelfTest.Economy.cs): Stockpile build cost, worker GoodYieldMultiplier, skirmish
 //      starting troops, then a REAL custom skirmish (and a control) started through the game's skirmish restart path,
 //      last in the run. "-cdt-selftest-only economy" (test_headless.ps1 -Only economy) runs steps 1, 2 and 6 only.
@@ -48,7 +50,7 @@
 //   7. Writes PASS / FAIL + details to the result file and quits.
 //
 // IMPORTANT FOR AI AGENTS:
-// - Keep the constants in sync with scripts/test_headless.ps1, which writes them into the configs.
+// - Keep the constants in sync with the shared runner, which writes them into the configs (shcde-byzantine-mod tools/selftest/RunnerLib.ps1 Get-TweakerTestEdits).
 // - Native calls are made under EngineInterface.threadLock (the game's own simulation lock), the
 //   pattern of shcde-naval-mod's HeadlessMovementTest.
 //
@@ -73,13 +75,13 @@ namespace CrusaderDETweaker.Tests
         internal const string QuickFlag = "-cdt-selftest-quick";
         private readonly bool _quick = Array.IndexOf(Environment.GetCommandLineArgs(), QuickFlag) >= 0;
 
-        // Written into the configs by scripts/test_headless.ps1.
+        // Written into the configs by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits).
         internal const int CatapultSpeed = 8, SiegeTowerSpeed = 1, ArcherSpeed = 8, FastArcherSpeed = 1;
         private static readonly Color RedOverride = new Color(0f, 1f, 0f);    // Red = [0, 255, 0]
         private static readonly Color BlueOverride = new Color(1f, 0f, 1f);   // Blue = "#FF00FF"
         private const int WalkTiles = 10;
 
-        // Archer ranges written by scripts/test_headless.ps1 (tiles; the game's AttackRange is 54, engage 50).
+        // Archer ranges written by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits) (tiles; the game's AttackRange is 54, engage 50).
         internal const int XbowAttackRange = 80, XbowEngageRange = 80;
         private static readonly int[] RangeLadder = { 96, 84, 72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 16 };
         private const int TicksPerRung = 400, DamageWaitTicks = 300, RangeShooterX = 340, RangeY = 400;
@@ -252,6 +254,7 @@ namespace CrusaderDETweaker.Tests
                     vm.InitNewScene(global::Enums.SceneIDS.MapEditor);
                     global::EditorDirector.instance.createNewMap(160, global::Enums.GameModes.BUILD, false, false);
                     Note("Created a disposable editor map (not saved)");
+                    WatchKeepPlacements();   // GitLab #31 / #33: every validated keep placement from here on (HeadlessSelfTest.Placement.cs)
                     _stage = 1; _next = now + 2;
                     return;
                 }
@@ -261,6 +264,13 @@ namespace CrusaderDETweaker.Tests
 
                 lock (_engineLock)
                 {
+                    if (_stage == RecruitStage)
+                    {
+                        KeepSimRunning();
+                        if (SimStalled(now)) return;
+                        if (RecruitTick()) Finish();
+                        return;
+                    }
                     if (_stage == EngineerSpeedStage)
                     {
                         KeepSimRunning();
@@ -285,6 +295,7 @@ namespace CrusaderDETweaker.Tests
                         if (_only == "pools") { StartPools(now); return; }   // building limit + sprite pool only (HeadlessSelfTest.Pools.cs)
                         if (_only == "engines" || _only == "engage") { StartEngines(now); return; }   // siege engine ranges only (HeadlessSelfTest.Engines.cs)
                         if (_only == "speed") { StartEngineerSpeed(now); return; }   // Engineer walk speed only (HeadlessSelfTest.EngineerSpeed.cs)
+                        if (_only == "recruit") { StartRecruit(now); return; }   // recruit gate, own hook or APIShared (HeadlessSelfTest.Recruit.cs)
                         _stage = LimitsStage; _deadline = now + 900;   // unit limit + gameplay options first (HeadlessSelfTestLimits.cs)
                         return;
                     }
@@ -292,7 +303,7 @@ namespace CrusaderDETweaker.Tests
                     {
                         if (!LimitsTick(now) || _done) return;
                         if (_quick) { Note("Quick run (-cdt-selftest-quick): only the limits stages run"); BeginLimitsSkirmish(); return; }
-                        if (_only == "economy") ContinueAfterPools(now);
+                        if (_only == "economy" || _only == "skirmish") ContinueAfterPools(now);   // skirmish: no pools (2.11.14)
                         else StartPools(now);   // building limit + sprite pool next (HeadlessSelfTest.Pools.cs)
                         return;
                     }
@@ -359,7 +370,13 @@ namespace CrusaderDETweaker.Tests
                         else StartEconomy(now);
                         return;
                     }
-                    if (_stage == 3) { if (SimStalled(now)) return; RangeTick(); if (_stage == EnginesStage) StartEngines(now); }
+                    if (_stage == 3)
+                    {
+                        if (SimStalled(now)) return;
+                        RangeTick();
+                        // -Only skirmish (2.11.14): no engines and no economy; the limits skirmish ends the run, as in the full run.
+                        if (_stage == EnginesStage) { if (_only == "skirmish") BeginLimitsSkirmish(); else StartEngines(now); }
+                    }
                     else if (_stage == 4) GuardTick(now);
                     else if (_stage > SkirmishStage && _stage < LimitsStage) SkirmishTick(now);
                     else if (_stage >= EconomyStage && _stage < SkirmishStage) EconomyTick(now);
@@ -796,8 +813,14 @@ namespace CrusaderDETweaker.Tests
             {
                 if (t != eChimps.CHIMP_TYPE_XBOWMAN) EngageDistancePatch.SetEngageTiles(t, GuardEngageRange);
                 EngageDistancePatch.TryGetCurrentWorld(t, out int now);
-                Check($"{t} EngageRange {GuardEngageRange} in effect", now == GuardEngageRange * UnitRangesWorld,
-                    $"engage distance {now} world units; constants {EngageDistancePatch.Describe(t)}");
+                // A siege engine aims on its own at most as far as it fires: its EngageRange is clamped to the AttackRange in
+                // effect (EngageDistancePatch, 2.11.2). The Arabian Ballista's game AttackRange is 54, so 80 gives 54 x 8 = 432.
+                bool engine = Array.IndexOf(EngineRangePatch.Engines, t) >= 0;
+                int attackTiles = units.GetUnitAttackRange(t);
+                int wantTiles = engine && attackTiles > 0 ? Math.Min(GuardEngageRange, attackTiles) : GuardEngageRange;
+                Check($"{t} EngageRange {GuardEngageRange} in effect" + (engine ? $" (an engine: at most its AttackRange {attackTiles})" : ""),
+                    now == wantTiles * UnitRangesWorld,
+                    $"engage distance {now} world units (want {wantTiles} tiles = {wantTiles * UnitRangesWorld}); constants {EngageDistancePatch.Describe(t)}");
                 _guardSpawned.Add(Spawn(t, RangeShooterX, y));
                 _guardSpawned.Add(Spawn(RangeTarget, RangeShooterX + 16, y, owner: 2));
                 y += 12;
