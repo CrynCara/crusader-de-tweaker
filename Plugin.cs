@@ -198,7 +198,7 @@ namespace CrusaderDETweaker
                 // multipliers): applied through the ONE template write path, the same one that runs after
                 // every SE map-unload reset, before every session start and for the host config sync.
                 // After the multipliers are bound, so launch order = TOML -> CSV -> multipliers as before.
-                CrusaderDETweaker.Config.Toml.ConfigLoader.ReapplyTemplateConfigs("launch");
+                CrusaderDETweaker.Config.Toml.ConfigLoader.ReapplyTemplateConfigs("launch", safePoint: true);
 
                 // Multiplayer host config sync: pack this machine's files (sent only if we host a lobby)
                 // and register its session hooks. After both config managers, so it packs final values.

@@ -142,6 +142,7 @@
     <Compile Include="Config\Core\StableTracking.cs" />
     <Compile Include="Config\Core\GameCode.cs" />
     <Compile Include="Config\Core\NativeCode.cs" />
+    <Compile Include="Config\Core\UnitPatches.cs" />
     <Compile Include="Config\Core\APISharedMillerOutput.cs" />
     <Compile Include="Config\Core\AutoTrade.cs" />
     <Compile Include="Config\Core\FrameDriver.cs" />

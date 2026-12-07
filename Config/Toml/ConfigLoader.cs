@@ -113,7 +113,12 @@ namespace CrusaderDETweaker.Config.Toml
         /// drop the host's files if this player is no longer a multiplayer client, and it reads from
         /// ConfigPaths.ActiveConfigDir (the host's HostSync files while synced).
         /// </summary>
-        internal static void ReapplyTemplateConfigs(string reason)
+        /// <param name="safePoint">
+        /// 2.12.0 (PR 7): true only where no game code can be executing (launch and the engine-thread map events below).
+        /// Only then do the structure damage / Running / siege projectile patches change the game's code
+        /// (Config/Core/UnitPatches.cs); otherwise (host config sync in the lobby) they follow at the next map start.
+        /// </param>
+        internal static void ReapplyTemplateConfigs(string reason, bool safePoint = false)
         {
             global::CrusaderDETweaker.Config.Sync.ConfigSyncManager.BeforeTemplateReapply(reason);
 
@@ -129,6 +134,9 @@ namespace CrusaderDETweaker.Config.Toml
             Plugin.Logger.LogInfo($"[TemplateConfig] Done ({reason}): {restored} cells were reset to game values first{(failed > 0 ? $", {failed} FAILED" : "")}.");
             // The Miller's GoodYieldMultiplier for APIShared (2.11.14): once per re-apply, only when it changed.
             global::CrusaderDETweaker.Config.Core.APISharedMillerOutput.Commit(reason);
+            // Structure damage, Running and siege projectile damage (2.12.0, PR 7): game code only at a safe point.
+            if (safePoint) global::CrusaderDETweaker.Config.Core.UnitPatches.Commit(reason);
+            else global::CrusaderDETweaker.Config.Core.UnitPatches.Defer(reason);
         }
 
         /// <summary>
@@ -149,7 +157,7 @@ namespace CrusaderDETweaker.Config.Toml
             // so on the Post phase its reset runs first and ours second (R3 invokes in subscription order).
             MapLoaderR3EventHooks.OnUnloadMap.Observable
                 .Where(args => args.Phase == EventHookPhase.Post)
-                .Subscribe(_ => ReapplyTemplateConfigs("after SE map-unload reset"));
+                .Subscribe(_ => ReapplyTemplateConfigs("after SE map-unload reset", safePoint: true));
 
             // Team colours are managed-only (no native write), so the menus' map unloads can apply them too:
             // the lobby's player names then show them before the first match. Quiet: the session start logs.
@@ -158,10 +166,19 @@ namespace CrusaderDETweaker.Config.Toml
                 .Subscribe(_ => ApplyTeamColorsFromFile("menu"));
             MapLoaderR3EventHooks.OnStartMap.Observable
                 .Where(args => args.Phase == EventHookPhase.Pre)
-                .Subscribe(_ => ReapplyTemplateConfigs("new game / map start"));
+                .Subscribe(_ => ReapplyTemplateConfigs("new game / map start", safePoint: true));
             MapLoaderR3EventHooks.OnLoadSave.Observable
                 .Where(args => args.Phase == EventHookPhase.Pre && !args.LoadingEditorMap)
-                .Subscribe(_ => ReapplyTemplateConfigs("save load"));
+                .Subscribe(_ => ReapplyTemplateConfigs("save load", safePoint: true));
+
+            // 2.12.0 (PR 7 review): a configured structure damage / Running / siege value this PC refuses is an ERROR at
+            // every match start, not only a launch warning (the lobby may say "Using the host's configs").
+            MapLoaderR3EventHooks.OnStartMap.Observable
+                .Where(args => args.Phase == EventHookPhase.Post)
+                .Subscribe(_ => global::CrusaderDETweaker.Config.Core.UnitPatches.ReportAtMapStart("map start"));
+            MapLoaderR3EventHooks.OnLoadSave.Observable
+                .Where(args => args.Phase == EventHookPhase.Post && !args.LoadingEditorMap)
+                .Subscribe(_ => global::CrusaderDETweaker.Config.Core.UnitPatches.ReportAtMapStart("save load"));
 
             MapLoaderR3EventHooks.OnStartMap.Observable
                 .Where(args => args.Phase == EventHookPhase.Post)
