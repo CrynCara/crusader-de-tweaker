@@ -10,6 +10,9 @@
 //   0. Limits stage, first on the editor map (Tests/HeadlessSelfTestLimits.cs): the unit limit (GitHub #3) and the
 //      advanced gameplay options' master switches (GitLab #1); its real-skirmish part runs last (after step 5).
 //      With -cdt-selftest-quick only those two run.
+//   0a. Unit id stage on the editor map (Tests/HeadlessSelfTest.UnitIds.cs): the context unit id a building hit outside a
+//      unit's tick sees (10000 after a save load) and failed Knight spawns, without Script Extender lookups of unit 10000
+//      or 0 (GitLab #10 logs). "-cdt-selftest-only unitids" runs only this one.
 //   0b. Pools stage on the editor map (Tests/HeadlessSelfTest.Pools.cs): the building limit (GitLab #9) and the sprite
 //      pool with thousands of units on screen (GitLab #10). "-cdt-selftest-only pools" runs only this one.
 //   1. Waits for the main menu, notes whether the menu-time team-colour apply already ran.
@@ -283,7 +286,7 @@ namespace CrusaderDETweaker.Tests
                     {
                         KeepSimRunning();
                         if (!PoolsTick(now) || _done) return;
-                        if (_only == "pools") Finish();
+                        if (_only == "pools" || _only == "towers") Finish();
                         else ContinueAfterPools(now);
                         return;
                     }
@@ -292,10 +295,11 @@ namespace CrusaderDETweaker.Tests
                     if (_stage == 1)
                     {
                         if (!vm.IsMapEditorMode || !global::Director.instance.SimRunning) return;
-                        if (_only == "pools") { StartPools(now); return; }   // building limit + sprite pool only (HeadlessSelfTest.Pools.cs)
+                        if (_only == "pools" || _only == "towers") { StartPools(now); return; }   // building limit + sprite pool only, or tower engines only (HeadlessSelfTest.Pools.cs / .Towers.cs)
                         if (_only == "engines" || _only == "engage") { StartEngines(now); return; }   // siege engine ranges only (HeadlessSelfTest.Engines.cs)
                         if (_only == "speed") { StartEngineerSpeed(now); return; }   // Engineer walk speed only (HeadlessSelfTest.EngineerSpeed.cs)
                         if (_only == "recruit") { StartRecruit(now); return; }   // recruit gate, own hook or APIShared (HeadlessSelfTest.Recruit.cs)
+                        if (_only == "unitids") { StartUnitIds(now); return; }   // unit id lookups only (HeadlessSelfTest.UnitIds.cs)
                         _stage = LimitsStage; _deadline = now + 900;   // unit limit + gameplay options first (HeadlessSelfTestLimits.cs)
                         return;
                     }
@@ -304,6 +308,14 @@ namespace CrusaderDETweaker.Tests
                         if (!LimitsTick(now) || _done) return;
                         if (_quick) { Note("Quick run (-cdt-selftest-quick): only the limits stages run"); BeginLimitsSkirmish(); return; }
                         if (_only == "economy" || _only == "skirmish") ContinueAfterPools(now);   // skirmish: no pools (2.11.14)
+                        else StartUnitIds(now);   // unit id lookups next (HeadlessSelfTest.UnitIds.cs, 2.11.18)
+                        return;
+                    }
+                    if (_stage == UnitIdsStage)
+                    {
+                        KeepSimRunning();
+                        if (SimStalled(now) || !UnitIdsTick(now) || _done) return;
+                        if (_only == "unitids") Finish();
                         else StartPools(now);   // building limit + sprite pool next (HeadlessSelfTest.Pools.cs)
                         return;
                     }
@@ -388,6 +400,7 @@ namespace CrusaderDETweaker.Tests
                 Note("FAIL exception: " + ex);
                 if (_stage >= EconomyStage && _stage < LimitsStage) Note("progress: economy stage " + _stage + "; " + EconomyProgress());
                 if (_stage >= PoolsStage) Note("progress: " + PoolsProgress());
+                if (_stage == UnitIdsStage) Note($"progress: unit id step {_uStep}, hits {_uHits.Count}, building damaged {_uDamaged}");
                 else if (_stage == LimitsStage || _stage > LimitsSkirmishStart) Note($"progress: limits step {_lStep}, skirmish step {_skStep}, spearman phase {_spear}");
                 if (_stage == 2) Note($"progress: slow archer {Pos(_slowArcher)} ticks={_slowTicks}, fast archer {Pos(_fastArcher)} ticks={_fastTicks}");
                 if (_stage == 6) Note($"progress: apothecary step {_apoStep}, building {_apoId}, A {Pos(_hA)} health {SafeHealth(_hA)}, D {Pos(_hD)} health {SafeHealth(_hD)}, heals recorded {HealRecords().Count}");

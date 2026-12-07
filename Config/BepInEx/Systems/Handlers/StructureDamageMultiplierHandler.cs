@@ -4,7 +4,8 @@
 // Use Plugin.UnitApi.GetCurrentContextAttackingUnitId() (SHCDESE v1.21.1+) to get the attacker unit ID.
 // This reads gContextAttackingUnitIdVA - a game-global set during c_game_buildingtile_take_damage.
 // NOTE: args.Unknown1 (native param a6) is NOT the attacker unit ID - confirmed by SDK developer.
-// Demolisher/Sapper identification: GetCurrentContextAttackingUnitId() > 0 → GetType() → eChimps enum match.
+// Demolisher/Sapper identification: AttackerType(GetCurrentContextUnitId()) → eChimps enum match. The id only names
+// the attacker inside a unit's own tick; elsewhere it can be 10000, one past the unit table (see AttackerType).
 // Demolisher/Sapper multipliers are applied first, then structure-type, then global.
 // IMPORTANT: args.TileId IS a valid StructureGrid index - pass it directly (as int) to GetTileBuildingId/GetTilePropertyFlag.
 // The original bug was casting args.TileId to ushort before passing it, which silently truncated tile IDs > 65,535.
@@ -105,10 +106,11 @@ namespace CrusaderDETweaker.Config.BepInEx.Systems.Handlers
                         if (dbg)
                             Plugin.Logger.LogInfo($"[DBG-BldgDmg-4] attackingUnitId={attackingUnitId}");
 
-                        if (attackingUnitId > 0)
+                        // Outside a unit's own tick (a projectile or a fire hitting the building) the id is not an
+                        // attacker: see AttackerType.
+                        eChimps attackerType = AttackerType(attackingUnitId);
+                        if (attackerType != eChimps.CHIMP_TYPE_NULL)
                         {
-                            eChimps attackerType = Plugin.UnitApi.GetType(attackingUnitId);
-
                             if (dbg)
                                 Plugin.Logger.LogInfo($"[DBG-BldgDmg-5] attackerType={attackerType}");
 
@@ -176,5 +178,19 @@ namespace CrusaderDETweaker.Config.BepInEx.Systems.Handlers
             IsOne(global) && IsOne(wall) && IsOne(tower) && IsOne(civil) && IsOne(demolisher) && IsOne(sapper);
 
         private static bool IsOne(float m) => Math.Abs(m - 1.0f) < 1e-6f;
+
+        /// <summary>
+        /// Type of the unit a context id names, or CHIMP_TYPE_NULL when it names no unit slot (1-9999).
+        /// The game's units tick (RVA 0x182B00) runs its loops with this global as the counter, up to the unit table's
+        /// high-water mark (GameUnitManager +0); the projectile tick right after it (0x9F960, impacts call the tile damage
+        /// at 0x9D3F4) and other damage outside a unit's own tick see that end value. DLL_LoadSaveGame sets the mark to
+        /// 10000 (RVA 0x7188B), one past the last slot, so after loading a save every rock or fire that hit a building
+        /// logged a Script Extender error from GetType (GitLab #10 logs: 31 times "[10000/9999]").
+        /// </summary>
+        internal static eChimps AttackerType(int contextUnitId)
+        {
+            var units = Plugin.UnitApi;
+            return units != null && units.IsValidId(contextUnitId) ? units.GetType(contextUnitId) : eChimps.CHIMP_TYPE_NULL;
+        }
     }
 }

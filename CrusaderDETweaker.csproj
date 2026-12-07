@@ -251,6 +251,8 @@
     <Compile Include="Tests\HeadlessSelfTest.Engines.cs" />
     <Compile Include="Tests\HeadlessSelfTest.EngineerSpeed.cs" />
     <Compile Include="Tests\HeadlessSelfTest.Recruit.cs" />
+    <Compile Include="Tests\HeadlessSelfTest.UnitIds.cs" />
+    <Compile Include="Tests\HeadlessSelfTest.Towers.cs" />
     <Compile Include="Data\ProjectileType.cs" />
     <Compile Include="Data\StructureCategories.cs" />
     <Compile Include="Data\StructureTypeHelpers.cs" />
