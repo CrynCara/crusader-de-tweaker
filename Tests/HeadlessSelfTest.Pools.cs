@@ -17,7 +17,8 @@
 //      free 19 with 32000). Nothing may get built (the queued build checks the tile again, without the override).
 //   B. Engines and animations. UnitLimit 10000 for the stage (put back after). The camera is centred on the map and a
 //      probe grid finds the tiles the renderer draws (a unit is drawn when GameMap has a Chimp for its id). In each
-//      phase a fresh Archer, Ballista and Mangonel (each with a pinned enemy) and a walking Spearman are watched for
+//      phase a fresh Archer (with a pinned enemy), a walking Spearman and, since 2.11.18, a Mangonel and a Ballista crewed
+//      by two Engineers each (a pinned enemy Catapult 24 tiles east, health kept up; counted from when crewed) are watched for
 //      WindowTicks game ticks: native animation fields (+0x00, +0x44), the frame the screen shows (GameMap Chimp file /
 //      image / layers), shots (projectiles from the unit), and rendered frames. Phases:
 //        E0 few units, old code (sprite growth off);
@@ -69,6 +70,7 @@ namespace CrusaderDETweaker.Tests
 
         private const int MapCentre = 400, ProbeFrom = 326, ProbeTo = 446, ProbeStep = 6;
         private const int WaveTarget = 8500, Wave = 750, NewUnits = 40, WindowTicks = 300, EngineTargetTiles = 12;
+        private const int EngineWatchTargetTiles = 24, EngineTargetHealth = 1000000, EngineTraceLength = 12;
         private const int BattleEnemies = 1000, BattleTicks = 150, BattleOffsetTiles = 14, ReservedProjectileSlots = 25;
         private const float PhaseWallSeconds = 420f;
 
@@ -96,6 +98,11 @@ namespace CrusaderDETweaker.Tests
             internal string LastNative, LastScreen;
             internal int NativeChanges, ScreenChanges, ScreenMissing, Samples, Shots;
             internal readonly HashSet<int> ShotIds = new HashSet<int>();
+            // Crewed engines only: counting starts when the engine reports its crew (game tick offset in the phase).
+            internal readonly List<int> Crew = new List<int>();
+            internal volatile int CrewedAt = -1;
+            internal readonly List<string> NativeTrace = new List<string>(), ScreenTrace = new List<string>();
+            internal bool Counting => Crew.Count == 0 || CrewedAt >= 0;
         }
 
         private sealed class EnginePhase
@@ -169,13 +176,17 @@ namespace CrusaderDETweaker.Tests
                 p.NativeSamples++;
                 foreach (var w in p.Watches.Values)
                 {
-                    if (w.Unit <= 0) continue;
+                    if (w.Unit <= 0 || !w.Counting) continue;
                     unsafe
                     {
                         if (GameUnitManagerAPI.Instance.TryGetUnitById(w.Unit, out GameUnit* u))
                         {
                             string native = $"{u->r_AnimationFrame}/{u->r_CurrentSpriteAnimationFrame}";
-                            if (w.LastNative != null && native != w.LastNative) w.NativeChanges++;
+                            if (w.LastNative != null && native != w.LastNative)
+                            {
+                                w.NativeChanges++;
+                                if (w.Crew.Count > 0 && w.NativeTrace.Count < EngineTraceLength) lock (w.NativeTrace) w.NativeTrace.Add($"t{GameTick() - p.GameTick0}:{native}");
+                            }
                             w.LastNative = native;
                         }
                     }
@@ -212,6 +223,15 @@ namespace CrusaderDETweaker.Tests
             switch (_pStep)
             {
                 case 0:
+                    if (_only == "towers")
+                    {
+                        // Tower engines only (HeadlessSelfTest.Towers.cs): no building cases, no waves, phase E0 only.
+                        HookTicks(true);
+                        PoolSetup();
+                        _stepStart = now; _bTick = GameTick();
+                        _pStep = 2;
+                        return false;
+                    }
                     BuildSetup();
                     _pStep = 1;
                     return false;
@@ -224,6 +244,7 @@ namespace CrusaderDETweaker.Tests
                 case 2:
                     CentreCamera(MapCentre, MapCentre);
                     if (GameTick() - _bTick < 10 && now - _stepStart < 60f) return false;
+                    if (!ResolveTowerEngines(tick) && now - _stepStart < 120f) return false;
                     if (!FindDrawnTiles()) { DeleteTestUnits(final: true); _pStep = 9; return false; }
                     StartEnginePhase(_e0, now);
                     _pStep = 3;
@@ -232,6 +253,12 @@ namespace CrusaderDETweaker.Tests
                 case 4:
                     _next = now;   // every frame
                     if (!EngineTick(now)) return false;
+                    if (_pStep == 3 && _only == "towers")
+                    {
+                        ReportEngines();
+                        DeleteTestUnits(final: true);
+                        return FinishPools();
+                    }
                     if (_pStep == 3) { StartEnginePhase(_c2, now); _pStep = 4; return false; }
                     SpritePool.Enabled = false;
                     _stepStart = now; _bTick = GameTick();
@@ -528,6 +555,7 @@ namespace CrusaderDETweaker.Tests
             var map = global::GameMap.instance;
             string before = $"render bounds before: columns {map.cachedRenderBoundsLeft}-{map.cachedRenderBoundsRight}, rows {map.cachedRenderBoundsTop}-{map.cachedRenderBoundsBottom}";
             CentreCamera(MapCentre, MapCentre);
+            PlaceTowerEngines(global::Director.instance.getSimTickCount());   // before the probe units take the tiles
             float zoom = global::PerfectPixelWithZoom.instance != null ? global::PerfectPixelWithZoom.instance.getZoom() : -1f;
             int k = 0;
             for (int x = ProbeFrom; x <= ProbeTo; x += ProbeStep)
@@ -614,10 +642,29 @@ namespace CrusaderDETweaker.Tests
                 unsafe { if (units.TryGetUnitById(w.Target, out GameUnit* t)) t->r_CurrentSpeed2 = 30000; }
                 return w;
             }
-            // A Ballista or Mangonel unit spawned on the ground never operates (measured 2026-10-10: no shot and one animation
-            // step in 300 game ticks; on a tower it needs the tower and its engineers), so a shooting Archer stands in for it.
+            // A Ballista or Mangonel spawned on the ground operates only with its crew (measured 2026-10-10: no shot and one
+            // animation step in 300 game ticks without one). Since 2.11.18 both are crewed the way the engine stage does it
+            // (two Engineers given the "operate this engine" order, HeadlessSelfTest.Engines.cs) and watched next to the Archer;
+            // their target is a pinned enemy Catapult (a human-owned Mangonel picks only Engineers and siege engines) whose
+            // health is kept up every frame, so the wave's Archers cannot kill it.
+            Watch Engine(eChimps type, int dy)
+            {
+                var w = new Watch { Unit = SpawnPhase(type, bx, by + dy, 1), Target = SpawnPhase(eChimps.CHIMP_TYPE_CATAPULT, bx + EngineWatchTargetTiles, by + dy, 2) };
+                if (w.Unit > 0) Pin(w.Unit);
+                if (w.Target > 0)
+                {
+                    Pin(w.Target);
+                    units.SetMaxHealth(w.Target, EngineTargetHealth);
+                    units.SetCurrentHealth(w.Target, EngineTargetHealth);
+                }
+                for (int i = 0; i < 2; i++) w.Crew.Add(SpawnPhase(eChimps.CHIMP_TYPE_ENGINEER, bx - 1, by + dy - 1 + i, 1));
+                return w;
+            }
             p.Watches["Archer"] = Pair(eChimps.CHIMP_TYPE_ARCHER, 0);
             p.Watches["walking Spearman"] = new Watch { Unit = SpawnPhase(eChimps.CHIMP_TYPE_SPEARMAN, bx - 4, by + 9, 1) };
+            p.Watches["Mangonel"] = Engine(eChimps.CHIMP_TYPE_MANGONEL, -8);
+            p.Watches["Ballista"] = Engine(eChimps.CHIMP_TYPE_BALLISTA, -14);
+            AddTowerWatches(p);
             p.ExceptionsBefore = _renderExceptions; p.EmptyBefore = _poolEmptyLogs; p.AddedBefore = SpritePool.Added[0];
             p.GameTick0 = GameTick(); p.Start = now; p.Units = UnitRecords();
             Note($"Phase '{p.Name}' at {bx},{by}: " + string.Join(", ", p.Watches.Select(kv => $"{kv.Key} {kv.Value.Unit}" + (kv.Value.Target > 0 ? $" (pinned enemy {kv.Value.Target} {EngineTargetTiles} tiles east)" : ""))) +
@@ -640,14 +687,30 @@ namespace CrusaderDETweaker.Tests
             if (p.Drain && p.DrainAt < 0 && ticks >= 15) Drain(p);
             p.Frames++;
             var chimps = Chimps();
+            var units = GameUnitManagerAPI.Instance;
             foreach (var w in p.Watches.Values)
             {
                 if (w.Unit <= 0) continue;
+                if (w.Crew.Count > 0)
+                {
+                    // Crew orders until the engine reports its crew (+0xA0C), as the engine stage does; the target stays alive.
+                    if (w.CrewedAt < 0)
+                    {
+                        foreach (int e in w.Crew) { SetGU16(e, 0x9F4, 0x10); SetGU16(e, 0x9F6, (short)w.Unit); }
+                        if (GU16(w.Unit, 0xA0C) == w.Crew.Count) w.CrewedAt = ticks;
+                    }
+                    if (w.Target > 0) units.SetCurrentHealth(w.Target, EngineTargetHealth);
+                    if (!w.Counting) continue;
+                }
                 w.Samples++;
                 if (chimps != null && chimps.TryGetValue(w.Unit, out global::Chimp c) && c != null)
                 {
                     string screen = $"{c.file1}/{c.image1}/{c.image2}/{c.image3}";
-                    if (w.LastScreen != null && screen != w.LastScreen) w.ScreenChanges++;
+                    if (w.LastScreen != null && screen != w.LastScreen)
+                    {
+                        w.ScreenChanges++;
+                        if (w.Crew.Count > 0 && w.ScreenTrace.Count < EngineTraceLength) w.ScreenTrace.Add($"t{ticks}:{screen}");
+                    }
                     w.LastScreen = screen;
                 }
                 else w.ScreenMissing++;
@@ -724,16 +787,30 @@ namespace CrusaderDETweaker.Tests
                     $"\"Pool Empty\" {_c1.Empty}, exceptions {_c1.Exceptions} (first: {_firstRenderException ?? "-"}), new units drawn {_c1.NewDrawn} of {_c1.NewSpawned}; " +
                     $"the game advanced {_c1.Ticks} game ticks in {_c1.Frames} frames (drained at +{_c1.DrainAt}); screen frame changes {Shown(_c1)}, native {Animated(_c1)}");
             }
-            Check("New code, sprite pool empty: the pool grows, no exceptions, every new unit drawn", _c2.Added > 0 && _c2.Exceptions == 0 && _c2.Empty == 0 && _c2.NewDrawn == _c2.NewSpawned && _c2.NewSpawned > 0,
-                $"added {_c2.Added}, exceptions {_c2.Exceptions}, \"Pool Empty\" {_c2.Empty}, new units drawn {_c2.NewDrawn} of {_c2.NewSpawned}; screen frame changes {Shown(_c2)}, native {Animated(_c2)}");
-            Note($"{WaveTarget} units (old code): native animation changes {Animated(_e1)}, screen frame changes {Shown(_e1)} " +
+            if (_c2.Frames > 0)   // not run with -cdt-selftest-only towers
+                Check("New code, sprite pool empty: the pool grows, no exceptions, every new unit drawn", _c2.Added > 0 && _c2.Exceptions == 0 && _c2.Empty == 0 && _c2.NewDrawn == _c2.NewSpawned && _c2.NewSpawned > 0,
+                    $"added {_c2.Added}, exceptions {_c2.Exceptions}, \"Pool Empty\" {_c2.Empty}, new units drawn {_c2.NewDrawn} of {_c2.NewSpawned}; screen frame changes {Shown(_c2)}, native {Animated(_c2)}");
+            foreach (var t in _towerEngines)
+                if (t.Engine <= 0) Note($"SKIP {t.Name} (GitLab #10): {t.Detail}; the ground Mangonel and Ballista do not stand in for a tower engine");
+            if (_e1.Frames > 0) Note($"{WaveTarget} units (old code): native animation changes {Animated(_e1)}, screen frame changes {Shown(_e1)} " +
                  $"({(Animated(_e1) > 0 ? 100.0 * Shown(_e1) / Animated(_e1) : 0):0}% shown; few units {(Animated(_e0) > 0 ? 100.0 * Shown(_e0) / Animated(_e0) : 0):0}%), " +
                  $"{_e1.Frames} frames for {_e1.Ticks} game ticks in {_e1.Seconds:0} s (few units: {_e0.Frames} frames for {_e0.Ticks} game ticks in {_e0.Seconds:0} s)");
-            foreach (string name in new[] { "Archer", "walking Spearman" })
+            foreach (string name in new[] { "Archer", "walking Spearman", "Mangonel", "Ballista", "Tower Mangonel", "Tower Ballista" })
             {
-                string Row(EnginePhase p) => p.Watches.TryGetValue(name, out Watch w) ? $"shots {w.Shots}, native {w.NativeChanges}, screen {w.ScreenChanges}" : "-";
+                string Row(EnginePhase p) => p.Watches.TryGetValue(name, out Watch w)
+                    ? (w.Crew.Count > 0 && w.CrewedAt < 0 ? "not crewed" : $"{(w.Crew.Count > 0 ? $"crewed at +{w.CrewedAt}, " : "")}shots {w.Shots}, native {w.NativeChanges}, screen {w.ScreenChanges}")
+                    : "-";
                 Note($"{name}: E0 {Row(_e0)} | C1 {Row(_c1)} | C2 {Row(_c2)} | E1 {Row(_e1)}");
             }
+            // GitLab #10: the engines' own frames against the frames the screen shows (first changes of each, game tick in the phase).
+            foreach (var (p, label) in new[] { (_e0, "E0"), (_e1, "E1") })
+                foreach (string name in new[] { "Mangonel", "Ballista", "Tower Mangonel", "Tower Ballista" })
+                    if (p.Watches.TryGetValue(name, out Watch w) && w.CrewedAt >= 0)
+                    {
+                        string native;
+                        lock (w.NativeTrace) native = string.Join(" ", w.NativeTrace);
+                        Note($"{name} {label} ({p.Units} unit records): native frames {native} | screen {string.Join(" ", w.ScreenTrace)}");
+                    }
         }
 
         // ===================================================
@@ -789,6 +866,7 @@ namespace CrusaderDETweaker.Tests
             _phaseUnits.Clear();
             if (final)
             {
+                RemoveTowerEngines();
                 SpritePool.Enabled = true;
                 UnitLimit.TryWrite(_unitLimitBefore);
             }
