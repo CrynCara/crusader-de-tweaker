@@ -150,7 +150,9 @@ namespace CrusaderDETweaker.Config.DamageMatrix.Core
 
             for (int i = 0; i < headers.Length; i++)
             {
-                if (Enum.TryParse<TEnum>(headers[i], out var parsed))
+                // Enum.TryParse also accepts any number ("5", "-1") and returns an undefined value, which would index
+                // past a table (PR 7 review): only names / numbers of defined members count.
+                if (Enum.TryParse<TEnum>(headers[i], out var parsed) && Enum.IsDefined(typeof(TEnum), parsed))
                 {
                     result[i] = parsed;
                 }
