@@ -58,7 +58,7 @@ namespace CrusaderDETweaker.Tests
         private const int UnitPatchesStage = 80;
         // Written into the Units file by the shared runner (RunnerLib.ps1 Get-TweakerTestEdits), [CHIMP_TYPE_PIKEMAN].
         internal const int PikeBuildingDamage = 100, PikeFortificationDamage = 40, PikeWallDamage = 60;
-        private const int UpHitTicks = 900, UpWalkTiles = 20, UpWalkTicks = 1500, UpChargeTiles = 15, UpChargeTicks = 1500, UpStoneTicks = 600;
+        private const int UpHitTicks = 900, UpWalkTiles = 20, UpWalkTicks = 1500, UpChargeTiles = 10, UpChargeTicks = 1500, UpStoneTicks = 600;
         private const int RunValue = 0x916, Animation = 0x660;
         private const int HostPikeBuildingDamage = 150, HostCatapultOnPikeman = 13;
         private static readonly (int X, int Y)[] UpBases = { (310, 455), (300, 375), (380, 455), (330, 330), (360, 470) };
@@ -114,22 +114,29 @@ namespace CrusaderDETweaker.Tests
             return r.Count == 0 ? "nothing" : string.Join("; ", r);
         }
 
-        /// <summary>The first base whose whole layout (50 x 80 tiles from it) is inside the map.</summary>
+        /// <summary>
+        /// The first base whose whole layout (x - 2 .. x + 48, y .. y + 53: targets, walk lanes, siege lanes) is inside the
+        /// map and free of buildings: the fixed bases first, then a 10-tile grid.
+        /// </summary>
         private bool ChooseArea()
         {
             var tiles = GameTileManagerAPI.Instance;
-            foreach (var (x, y) in UpBases)
+            var candidates = UpBases.ToList();
+            for (int y = 250; y <= 470; y += 10)
+                for (int x = 250; x <= 470; x += 10)
+                    candidates.Add((x, y));
+            foreach (var (x, y) in candidates)
             {
-                bool inside = true;
-                for (int dx = -4; dx <= 52 && inside; dx += 4)
-                    for (int dy = -2; dy <= 80 && inside; dy += 4)
-                        inside = tiles.IsTileInsideMapBounds(x + dx, y + dy);
-                if (!inside) continue;
+                bool free = true;
+                for (int dx = -4; dx <= 52 && free; dx += 2)
+                    for (int dy = -2; dy <= 56 && free; dy += 2)
+                        free = tiles.IsTileInsideMapBounds(x + dx, y + dy) && tiles.GetTileBuildingId(tiles.GetTileId(x + dx, y + dy)) == 0;
+                if (!free) continue;
                 _upX = x; _upY = y;
                 Note($"Unit patches stage area from {x},{y} (map size {tiles.GetCurrentMapSize()})");
                 return true;
             }
-            Check("Unit patches: a free area inside the map", false, $"none of {string.Join(" ", UpBases.Select(b => b.X + "," + b.Y))} fits 56 x 82 tiles (map size {tiles.GetCurrentMapSize()})");
+            Check("Unit patches: a free area inside the map", false, $"no base from 250,250 to 470,470 has 56 x 58 free tiles (map size {tiles.GetCurrentMapSize()})");
             return false;
         }
 
@@ -149,7 +156,7 @@ namespace CrusaderDETweaker.Tests
 
         private IEnumerable<bool> StructureDamagePart()
         {
-            ExtendDeadline(1200);
+            ExtendDeadline(600);
             var kinds = new[] { StructureDamagePatch.Kind.Building, StructureDamagePatch.Kind.Fortification, StructureDamagePatch.Kind.Wall };
             var pike = kinds.Select(k => StructureDamagePatch.Find(eChimps.CHIMP_TYPE_PIKEMAN, k)).ToArray();
             int[] file = { PikeBuildingDamage, PikeFortificationDamage, PikeWallDamage };
@@ -228,9 +235,16 @@ namespace CrusaderDETweaker.Tests
                     continue;
                 }
                 long result = api.CreatePrefab(2, t.X, t.Y, t.Mapper, BuildingScales.GetScale(t.Mapper), 0, true, true);
-                int id = tiles.GetTileBuildingId(tiles.GetTileId(t.X + 1, t.Y + 1));
-                if (id > 0 && api.TryGetBuildingById(id, out GameBuilding* b) && b->r_PlayerIdOwner == 2) t.Building = id;
-                t.AttackX = t.X - 2; t.AttackY = t.Y + 1;
+                // The building of player 2 on the tiles around the placement point (prefabs may anchor at a corner or the centre).
+                for (int dy = -3; dy <= 8 && t.Building == 0; dy++)
+                    for (int dx = -3; dx <= 8 && t.Building == 0; dx++)
+                    {
+                        int id = tiles.GetTileBuildingId(tiles.GetTileId(t.X + dx, t.Y + dy));
+                        if (id > 0 && list.All(o => o.Building != id) && api.TryGetBuildingById(id, out GameBuilding* b) && b->r_PlayerIdOwner == 2 &&
+                            b->r_AliveState != AliveState.MarkedForDeletion)
+                            t.Building = id;
+                    }
+                t.AttackX = t.X - 6; t.AttackY = t.Y + 1;   // clear of the footprint whatever the anchor; the order walks it over
                 Note($"Target {t.Name} of player 2 at {t.X},{t.Y}: CreatePrefab returned {result}, building {(t.Building > 0 ? $"{t.Building}, health {api.GetCurrentHealth(t.Building)}" : "not found")}");
             }
             return list;
@@ -336,7 +350,7 @@ namespace CrusaderDETweaker.Tests
 
         private IEnumerable<bool> RunningPart()
         {
-            ExtendDeadline(1500);
+            ExtendDeadline(900);
             const eChimps sword = eChimps.CHIMP_TYPE_SWORDSMAN, knight = eChimps.CHIMP_TYPE_KNIGHT;
             var phases = new[]
             {
@@ -420,7 +434,9 @@ namespace CrusaderDETweaker.Tests
             int startX = from.X;
             while (SimTick() - start < limit)
             {
-                if (p.Charge && SimTick() - lastOrder >= 200)
+                // The charge is the knight's own engagement of a nearby enemy (as the Knight stage of HeadlessSelfTest.cs);
+                // an attack order only if it has not hit after 600 ticks.
+                if (p.Charge && SimTick() - start >= 600 && SimTick() - lastOrder >= 200)
                 {
                     int tribe = UnitTribe(unit);
                     if (tribe > 0 && GameTribeManagerAPI.Instance.AttackUnit(tribe, target)) orders++;
@@ -481,7 +497,7 @@ namespace CrusaderDETweaker.Tests
 
         private IEnumerable<bool> SiegePart()
         {
-            ExtendDeadline(900);
+            ExtendDeadline(450);
             const eChimps pikeman = eChimps.CHIMP_TYPE_PIKEMAN;
             byte[] hookBytes = NativeCode.Hex(SiegeProjectilePatch.HookBytes);
             Check("Siege projectile damage: the generated CSV installs nothing (default-CSV control)",
@@ -586,7 +602,7 @@ namespace CrusaderDETweaker.Tests
 
         private IEnumerable<bool> HostSyncPart()
         {
-            ExtendDeadline(300);
+            ExtendDeadline(120);
             var pikeB = StructureDamagePatch.Find(eChimps.CHIMP_TYPE_PIKEMAN, StructureDamagePatch.Kind.Building);
             int own = pikeB.Desired;
             var ownSites = StructureDamagePatch.Sites.Select(s => s.Desired).ToArray();
