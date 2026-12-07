@@ -40,6 +40,7 @@ namespace CrusaderDETweaker.Config.Sync
         UnitFireDamage = 14,
         BedouinHeal = 15,
         BuildingFireDamage = 16,
+        SiegeProjectileDamage = 17,
         GlobalMultipliers = 20
     }
 
@@ -86,7 +87,7 @@ namespace CrusaderDETweaker.Config.Sync
             SyncFileId.Units, SyncFileId.Structures, SyncFileId.GameplaySettings,
             SyncFileId.MeleeDamage, SyncFileId.RangedDamage, SyncFileId.EunuchAoeDamage,
             SyncFileId.BallistaDamage, SyncFileId.UnitFireDamage, SyncFileId.BedouinHeal,
-            SyncFileId.BuildingFireDamage, SyncFileId.GlobalMultipliers
+            SyncFileId.BuildingFireDamage, SyncFileId.SiegeProjectileDamage, SyncFileId.GlobalMultipliers
         };
 
         internal static bool IsKnown(SyncFileId id) => Array.IndexOf(AllIds, id) >= 0;
@@ -109,6 +110,7 @@ namespace CrusaderDETweaker.Config.Sync
                 case SyncFileId.UnitFireDamage: return Path.Combine(MatrixPaths.MatrixDirName, MatrixPaths.UnitFireDamageFileName);
                 case SyncFileId.BedouinHeal: return Path.Combine(MatrixPaths.MatrixDirName, MatrixPaths.BedouinHealFileName);
                 case SyncFileId.BuildingFireDamage: return Path.Combine(MatrixPaths.MatrixDirName, MatrixPaths.BuildingFireDamageFileName);
+                case SyncFileId.SiegeProjectileDamage: return Path.Combine(MatrixPaths.MatrixDirName, MatrixPaths.SiegeProjectileDamageFileName);
                 case SyncFileId.GlobalMultipliers: return "CrusaderDETweaker_GlobalMultipliers.host.txt";
                 default: throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown sync file id");
             }

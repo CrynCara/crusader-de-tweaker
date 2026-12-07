@@ -61,7 +61,8 @@ namespace CrusaderDETweaker.Tests
                     RunSuite("ApothecaryHealing", ApothecaryHealingTest.RunTests),
                     RunSuite("LobbyMaxCounts", LobbyMaxCountsTest.RunTests),
                     RunSuite("Economy", EconomyTest.RunTests),
-                    RunSuite("GameActionGate", GameActionGateTest.RunTests)
+                    RunSuite("GameActionGate", GameActionGateTest.RunTests),
+                    RunSuite("UnitPatch", UnitPatchTest.RunTests)
                 };
             }
             finally

@@ -141,6 +141,7 @@
     <Compile Include="Config\Core\IConfigSystem.cs" />
     <Compile Include="Config\Core\StableTracking.cs" />
     <Compile Include="Config\Core\GameCode.cs" />
+    <Compile Include="Config\Core\NativeCode.cs" />
     <Compile Include="Config\Core\APISharedMillerOutput.cs" />
     <Compile Include="Config\Core\AutoTrade.cs" />
     <Compile Include="Config\Core\FrameDriver.cs" />
@@ -189,6 +190,10 @@
     <Compile Include="Config\DamageMatrix\BuildingFireDamage\BuildingFireDamageType.cs" />
     <Compile Include="Config\DamageMatrix\BuildingFireDamage\BuildingFireDamageMatrixGenerator.cs" />
     <Compile Include="Config\DamageMatrix\BuildingFireDamage\BuildingFireDamageMatrixLoader.cs" />
+    <Compile Include="Config\DamageMatrix\SiegeProjectile\SiegeProjectileType.cs" />
+    <Compile Include="Config\DamageMatrix\SiegeProjectile\SiegeProjectilePatch.cs" />
+    <Compile Include="Config\DamageMatrix\SiegeProjectile\SiegeProjectileDamageMatrixGenerator.cs" />
+    <Compile Include="Config\DamageMatrix\SiegeProjectile\SiegeProjectileDamageMatrixLoader.cs" />
     <Compile Include="Config\ConfigManager.cs" />
     <Compile Include="Config\Toml\ConfigGenerator.cs" />
     <Compile Include="Config\Toml\ConfigLoader.cs" />
@@ -227,6 +232,8 @@
     <Compile Include="Config\Toml\Units\Properties\BedouinCamelLancerRunSpeedBonusProperty.cs" />
     <Compile Include="Config\Toml\Units\Properties\BedouinHeavyCamelRunSpeedBonusProperty.cs" />
     <Compile Include="Config\Toml\Units\Properties\GoodYieldMultiplierProperty.cs" />
+    <Compile Include="Config\Toml\Units\Properties\StructureDamagePatch.cs" />
+    <Compile Include="Config\Toml\Units\Properties\RunningPatch.cs" />
     <Compile Include="Config\Toml\Units\UnitPropertyRegistry.cs" />
     <Compile Include="Tests\CoreTestRunner.cs" />
     <Compile Include="Tests\PropertyHandlerTest.cs" />
@@ -236,6 +243,7 @@
     <Compile Include="Tests\ConfigSyncTest.cs" />
     <Compile Include="Tests\TemplateBaselineTest.cs" />
     <Compile Include="Tests\EconomyTest.cs" />
+    <Compile Include="Tests\UnitPatchTest.cs" />
     <Compile Include="Tests\GameActionGateTest.cs" />
     <Compile Include="Tests\TeamColorsTest.cs" />
     <Compile Include="Tests\ApothecaryHealingTest.cs" />

@@ -90,5 +90,11 @@ namespace CrusaderDETweaker.Config.DamageMatrix.Core
         /// </summary>
         internal const string BuildingFireDamageFileName = "CrusaderDETweaker_BuildingFireDamage.csv";
         internal static string BuildingFireDamage => Path.Combine(MatrixDir, BuildingFireDamageFileName);
+
+        /// <summary>
+        /// Mangonel, Catapult and Trebuchet damage vs units. Rows = Defenders, Columns = projectile.
+        /// </summary>
+        internal const string SiegeProjectileDamageFileName = "CrusaderDETweaker_SiegeProjectileDamage.csv";
+        internal static string SiegeProjectileDamage => Path.Combine(MatrixDir, SiegeProjectileDamageFileName);
     }
 }

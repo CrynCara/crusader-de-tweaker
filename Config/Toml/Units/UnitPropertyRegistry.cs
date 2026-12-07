@@ -88,6 +88,15 @@ namespace CrusaderDETweaker.Config.Toml.Units
 
             _instance.Register(new GoodYieldMultiplierProperty());
 
+            // Damage to buildings, fortifications and walls per unit (GitLab #21)
+            _instance.Register(new BuildingDamageProperty());
+            _instance.Register(new FortificationDamageProperty());
+            _instance.Register(new WallDamageProperty());
+
+            // Running per unit type
+            _instance.Register(new RunningProperty());
+            _instance.Register(new RunStrengthProperty());
+
             Plugin.Logger.LogInfo($"Registered {_instance.Count} unit property handlers");
         }
     }

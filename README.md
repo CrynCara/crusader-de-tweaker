@@ -10,7 +10,7 @@ Crusader DE Tweaker provides fine-grained control over game balance through mult
 
 - **Per-Unit Customization**: Modify health, speed, and costs for individual units
 - **Structure Tweaking**: Adjust building health, costs, and housing capacity
-- **Damage System**: Set damage and healing per attacker/defender matchup in seven CSV matrices (melee, ranged, Eunuch AOE, ballista, unit fire, Bedouin heal, building fire)
+- **Damage System**: Set damage and healing per attacker/defender matchup in eight CSV matrices (melee, ranged, Eunuch AOE, ballista, unit fire, Bedouin heal, building fire, siege projectiles)
 - **Global Multipliers**: Scale unit / structure damage, health, fire, healing and wall costs (read at game start)
 - **Unit & Building Count Caps**: Limit how many of each unit or building type a player can have (e.g., max 20 Knights, 3 Hovels)
 - **Gameplay Globals**: Siege, stealth, gates, pathfinding, peasant spawning, trade prices and auto-trade
@@ -73,6 +73,7 @@ per-matchup values. They live in `{GameDir}\BepInEx\config\CrusaderDETweaker\Dam
 - **`CrusaderDETweaker_UnitFireDamage.csv`** - Fire damage per unit
 - **`CrusaderDETweaker_BedouinHeal.csv`** - Bedouin healer amount per unit
 - **`CrusaderDETweaker_BuildingFireDamage.csv`** - Fire damage per building type
+- **`CrusaderDETweaker_SiegeProjectileDamage.csv`** - Mangonel, Catapult and Trebuchet damage per unit
 
 **Format:** rows (first column) = **defenders**, columns (header row) = **attackers**. Every value of
 0 or more is applied to the game as-is; a negative value (`-1`) leaves the game's own value unchanged.

@@ -54,6 +54,9 @@ namespace CrusaderDETweaker.Config.DamageMatrix
             var buildingFireGenerator = new BuildingFireDamageMatrixGenerator();
             buildingFireGenerator.Generate();
 
+            // Generate Mangonel / Catapult / Trebuchet damage matrix
+            new SiegeProjectile.SiegeProjectileDamageMatrixGenerator().Generate();
+
             Plugin.Logger.LogInfo("Default damage matrices generated.");
         }
 
@@ -90,6 +93,9 @@ namespace CrusaderDETweaker.Config.DamageMatrix
             // Load building fire damage matrix
             var buildingFireLoader = new BuildingFireDamageMatrixLoader();
             buildingFireLoader.Load();
+
+            // Load Mangonel / Catapult / Trebuchet damage matrix
+            new SiegeProjectile.SiegeProjectileDamageMatrixLoader().Load();
 
             Plugin.Logger.LogInfo("Damage matrices loaded.");
         }

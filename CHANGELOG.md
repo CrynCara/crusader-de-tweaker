@@ -1,3 +1,11 @@
+Unreleased - Structure damage per unit, running per unit, siege projectile damage:
+
+       - Units file `BuildingDamage`, `FortificationDamage`, `WallDamage` per attacking unit (GitLab #21).
+       - Units file `Running` ("game" / "always" / "never") and `RunStrength` (1-4).
+       - New `CrusaderDETweaker_SiegeProjectileDamage.csv`: Mangonel, Catapult and Trebuchet damage per target unit. Ballista bolts are left to the Ballista matrix.
+       - All three write the game code only for values that differ from the game, check the bytes against the DLL on disk and in memory, and register with APIShared's NativeSiteRegistry when it is installed.
+       - Simulation version 4.
+
 2.11.17 - Self-test: which game rule refuses a keep (GitLab #31 / #33) (2026-12-04):
 
        - No change to what the mod does in a game (test code only; simulation version stays 3).
