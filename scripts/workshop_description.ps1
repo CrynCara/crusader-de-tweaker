@@ -22,7 +22,8 @@ param(
     [string]$ChangeNoteVersion = "",
     [string]$WorkshopId  = "3726034964",
     [string]$SteamAppId  = "3024040",
-    [string]$UploaderExe = "C:\Users\danjo\source\repos\shcde-workshop-uploader\bin\Release\publish\shcde-workshop-uploader.exe",
+    # Default: the uploader checkout next to this repository (no personal paths in the public repo).
+    [string]$UploaderExe = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\shcde-workshop-uploader\bin\Release\publish\shcde-workshop-uploader.exe')),
     [string]$Description = "",
     [string]$Title       = "",
     [string]$GitLabRepo  = "ensrick7/crusader-de-tweaker"

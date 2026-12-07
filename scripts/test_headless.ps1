@@ -31,9 +31,9 @@
 .EXAMPLE
     .\scripts\test_headless.ps1 -Only economy -WorkLogClaim "<claim>" -DryRun
 .EXAMPLE
-    .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only skirmish -WorkLogClaim "<claim>" -Detach
+    .\scripts\test_headless.ps1 -GamePath <test copy of the game> -Only skirmish -WorkLogClaim "<claim>" -Detach
 .EXAMPLE
-    .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only recruit -WorkLogClaim "<claim>"
+    .\scripts\test_headless.ps1 -GamePath <test copy of the game> -Only recruit -WorkLogClaim "<claim>"
 #>
 [CmdletBinding()]
 param(
