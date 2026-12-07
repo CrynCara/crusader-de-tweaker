@@ -600,6 +600,18 @@ namespace CrusaderDETweaker.Config.Sync
         private static void UpdateStatus()
         {
             if (Lobby == null) return;
+            UpdateRoleStatus();
+
+            // 2.12.0 (PR 7 review): a configured structure damage / Running / siege value this PC cannot apply makes this
+            // PC play differently from the lobby whatever the sync state says: say it first, in the status line.
+            string refused = null;
+            try { refused = UnitPatches.LobbyWarning(); }
+            catch (Exception ex) { Plugin.Logger.LogWarning($"{Tag} Unit patch check failed: {ex.Message}"); }
+            if (refused != null) Lobby.SetStatus(refused + " " + Lobby.Status, Lobby.Details);
+        }
+
+        private static void UpdateRoleStatus()
+        {
 
             string ownPackage = _localError != null
                 ? $"Your configs could not be packed: {_localError}"
