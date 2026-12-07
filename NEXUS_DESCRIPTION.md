@@ -1,6 +1,15 @@
-Version 2.11.19
+Version 2.12.0
 
 Updated for SHC DE v2.8.2 and Script Extender 2.14.0 or newer!
+
+[b]2.12.0: structure damage, running and siege stone damage per unit (by CrynCara)[/b]
+[list]
+[*][b]Structure damage per unit[/b]: BuildingDamage, FortificationDamage and WallDamage in the Units file set how hard each unit hits buildings, towers and gatehouses, and walls (1 to 30000, -1 = the game's value).
+[*][b]Running per unit[/b]: Running = "game", "always" or "never", and RunStrength 1 to 4 (-1 = the unit's own run value, for example 2 for the Knight).
+[*][b]Siege stone damage per target[/b]: the new CrusaderDETweaker_SiegeProjectileDamage.csv sets what a Mangonel, Catapult or Trebuchet stone does to each unit. Ballista bolts stay in the Ballista matrix.
+[*]These three change the game's code, so they only work on the current Steam build of the game. On another build every value you set is refused: the log shows an ERROR at each map start and the lobby tab says which settings are off.
+[*]Everyone in a lobby needs 2.12.0 (simulation version 4).
+[/list]
 
 [b]2.11.18: no more Script Extender error lines for unit 10000 and unit 0[/b]
 [list]

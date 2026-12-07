@@ -1,10 +1,21 @@
-Unreleased - Structure damage per unit, running per unit, siege projectile damage:
+2.12.0 - Structure damage, running and siege stone damage per unit (GitHub PR 7 by CrynCara) (2026-12-07):
 
        - Units file `BuildingDamage`, `FortificationDamage`, `WallDamage` per attacking unit (GitLab #21).
        - Units file `Running` ("game" / "always" / "never") and `RunStrength` (1-4).
        - New `CrusaderDETweaker_SiegeProjectileDamage.csv`: Mangonel, Catapult and Trebuchet damage per target unit. Ballista bolts are left to the Ballista matrix.
        - All three write the game code only for values that differ from the game, check the bytes against the DLL on disk and in memory, and register with APIShared's NativeSiteRegistry when it is installed.
-       - Simulation version 4.
+       - Simulation version 4: a host on 2.11.x and a client on 2.12.0 are refused, because the same files play differently.
+       - Contributed by CrynCara (GitHub PR 7). Changes made in the review before the merge:
+         - Exact game build only: CrusaderDE.dll is checked by SHA-256 (Steam build 24816905), every site's bytes on disk and in memory, and that each site lies in the unit function the game's function table names. On any other build every configured value is refused.
+         - APIShared is found the same way as the recruit hook does (`APISharedGameActionAdapter.FindAPIShared`); the written bytes are claimed as Exclusive spans and the jump-back addresses as Observe spans. A refused claim refuses the setting.
+         - The game code changes only at launch, after the map unload reset and before a map start or save load. Host sync values wait for the next map start (logged).
+         - A refused value logs an ERROR at every map start and save load and shows in the lobby tab, for host and clients.
+         - Structure damage 1 to 30000 (0 was raised to 1 by the structure multipliers; the game adds hit x 10 to a 32-bit total).
+         - `RunStrength = -1` keeps each unit's own run value (Knight, Arab Horseman, Camel Lancer and Heavy Camel 2, read from the same code the Script Extender's run bonus settings write); no counter in the movement tick.
+         - Siege CSV: an unset cell (-1 or the game's value) runs the game's own damage chain, so the generated file changes nothing; a Ballista bolt keeps the game's result. The 20000 instant-kill threshold stays the Script Extender's `BallistaDamageToBatteringRamAndSiegeTower`.
+         - Stub code in its own page, written once and then made executable; the tables it reads in a separate data page.
+         - All damage matrices: a numeric column header that names no unit is skipped with a warning (it indexed past the table before).
+       - Developer: unit test suite `UnitPatch` (12 suites now). New self-test stage `Tests/HeadlessSelfTest.UnitPatches.cs` (`-Only unitpatches`; in the full run after the engines stage): a Pikeman's hits on an Apothecary, a Round Tower, a gatehouse and a wall with the file values and the game values; Swordsman walks and Knight charges per Running mode, including a switch from "always" to "game" half way (no save / load round trip: the self-test has none); siege stones on pinned Pikemen with the generated CSV, set cells, a value above the instant-kill threshold and a Ballista bolt with and without the new code; and a host sync apply and exact revert in one game.
 
 2.11.19 - Self-test: the unit id stage runs its own checks (2026-12-07):
 

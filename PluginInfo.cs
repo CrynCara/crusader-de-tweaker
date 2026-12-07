@@ -24,8 +24,8 @@ namespace CrusaderDETweaker
         // GoodYieldMultiplier applies through APIShared). 2.11.3 (Engineer Speed while working) sends no value and is in
         // every version that sends one, so it needs no step of its own. 2.11.18 (no lookups of unit 10000 / unit 0) changes
         // only log lines: the Script Extender returned CHIMP_TYPE_NULL / -1 / false for those ids before as well. 2.11.19
-        // changes test code only. 4: structure damage per unit, running per unit and the siege projectile matrix.
+        // changes test code only. 4: 2.12.0 (structure damage per unit, running per unit and the siege projectile matrix).
         public const int SIMULATION_VERSION = 4;
-        public const string PLUGIN_VERSION = "2.11.19";
+        public const string PLUGIN_VERSION = "2.12.0";
     }
 }
