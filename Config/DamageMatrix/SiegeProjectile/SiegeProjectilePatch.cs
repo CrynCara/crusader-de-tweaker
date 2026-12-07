@@ -1,22 +1,31 @@
 // Config/DamageMatrix/SiegeProjectile/SiegeProjectilePatch.cs
 //
-// PURPOSE: Damage of Mangonel, Catapult and Trebuchet stones per target unit (CrusaderDETweaker_SiegeProjectileDamage.csv).
-//          Ballista bolts stay with the Ballista matrix.
+// PURPOSE: Damage of Mangonel, Catapult and Trebuchet stones per target unit (CrusaderDETweaker_SiegeProjectileDamage.csv;
+//          contributed in GitHub PR 7, reworked in 2.12.0). Ballista bolts stay with the Ballista matrix.
 //
-// HOW THE GAME DOES IT (CrusaderDE.dll, game 2.8.2, projectile damage function RVA 0x192750):
-//   At 0x192E26 the projectile kind is in r15w (4 = Mangonel, 0x14 = Ballista bolt, 2 = Catapult, 3 = Trebuchet), the
-//   target's unit type in r8d and the damage is returned in ebx. The numbers are compare chains with constants, so
-//   most target types share one value and cannot be set on their own.
+// HOW THE GAME DOES IT (CrusaderDE.dll game build 24816905, NativeCode.KnownBuildSha256; projectile damage function
+//   RVA 0x192750): for a siege projectile (0x192BB9 -> 0x192DF9) r15w holds the projectile kind (4 = Mangonel,
+//   0x14 = Ballista bolt, 2 = Catapult, 3 = Trebuchet; movzx at 0x192B9F), r8 the target's unit type (movsx at
+//   0x192BAD) and r10d the instant-kill threshold (0x192DF9 "mov r10d, 20000", the Script Extender's
+//   BallistaDamageToBatteringRamAndSiegeTower). Compare chains set the damage in ebx: Mangonel 0x192E26..0x192EC3,
+//   Ballista 0x192EC8..0x192F6A, every other kind 0x192F6C..0x192F7B (30000, the Lord excepted). All of them meet at
+//   0x192F7E "cmp ebx, r10d; jle 0x192D06": a hit above the threshold is an instant kill (0x192F87 on).
 //
-// WHAT THIS DOES: a stub reads ebx from a table per target type for kinds 4, 2 and 3 and continues where the game's own
-//   branch would. Every other kind takes the game's code, so the Ballista constants the Script Extender exposes keep
-//   working.
+// WHAT THIS DOES: one stub at that meeting point (9 bytes at 0x192F7E -> jmp). The game's chain has already run
+//   completely (its counters and its value in ebx); for kinds 4, 2 and 3 and a target type 0..88 the stub reads the
+//   table cell and, when it is 0 or more, puts it in ebx. A cell of -1 (unset, or the game's own value in the CSV)
+//   leaves the game's ebx. Then the replaced compare and jumps run as before. Every other kind (the Ballista bolt
+//   included) is never touched, so the Ballista matrix and the Script Extender's ballista constants keep working.
+//   Nothing in 0x192F7F..0x192F86 is a jump target (checked on the file), and every jump to 0x192F7E comes from the chains.
+//   Installed by UnitPatches.Commit (launch, engine-thread map events) while any cell is set, removed when none is.
 //
 // IMPORTANT FOR AI AGENTS:
-// - The stub is installed with the first value that differs from the game's and then stays; a table holding the game's
-//   values behaves like the game.
+// - A value above the instant-kill threshold (20000 unless the Ballista matrix / SE changed it) kills at once whatever
+//   the number; the game's 30000 does exactly that.
+// - GameValue is a copy of the chains for the generated CSV and the "equal = unset" rule; the self-test measures it.
 //
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using CrusaderDETweaker.Config.Core;
 using SHCDESE.Interop;
@@ -25,24 +34,32 @@ namespace CrusaderDETweaker.Config.DamageMatrix.SiegeProjectile
 {
     internal static class SiegeProjectilePatch
     {
-        internal const uint HookRva = 0x192E26;
-        private const string HookBytes = "66 41 83 FF 04 0F 85 97 00 00 00";   // cmp r15w, 4; jne 0x192EC8
-        private const uint GameMangonelRva = 0x192E31;    // the Mangonel chain, right after the replaced bytes
-        private const uint MangonelDoneRva = 0x192EBC;    // end of the Mangonel branch (ebx set)
-        private const uint OtherKindsRva = 0x192EC8;      // "cmp r15w, 0x14": Ballista and the rest
-        private const uint StoneDoneRva = 0x192F63;       // end of the Ballista / stone branch (ebx set)
-        private const int Types = 89;
+        internal const uint HookRva = 0x192F7E;
+        internal const string HookBytes = "41 3B DA 0F 8E 7F FD FF FF";   // cmp ebx, r10d; jle 0x192D06
+        private const uint BelowRva = 0x192D06;                          // jle target (not an instant kill)
+        private const string BelowBytes = "48 8D 05 F3 D2 E6 FF";        // lea rax, [rip - 0x192D0D]
+        private const uint AboveRva = 0x192F87;                          // fall-through (instant kill)
+        private const string AboveBytes = "66 42 89 BC 0E F8 08 00 00";  // mov [rsi + r9 + 0x8F8], di
+        internal const int Types = 89;
+        internal const int Unset = -1;
 
-        private static readonly int[] Tables = new int[3 * Types];
-        private static bool _initialised, _refused;
-        private static long _table, _counter;
+        private static readonly int[] Desired = InitDesired();
+        private static readonly int[] Committed = InitDesired();
+        private static long _table, _stub;
+        private static bool _installed, _claimed;
+        private static string _refused;
 
-        internal static bool Installed => _table != 0;
+        private static int[] InitDesired()
+        {
+            var t = new int[3 * Types];
+            for (int i = 0; i < t.Length; i++) t[i] = Unset;
+            return t;
+        }
 
-        /// <summary>How often the stub ran (self-test), 0 until installed.</summary>
-        internal static int Calls => _counter == 0 ? 0 : Marshal.ReadInt32((IntPtr)_counter);
+        /// <summary>True while the damage function jumps to the stub.</summary>
+        internal static bool Installed => _installed;
 
-        /// <summary>The game's damage of one projectile against a unit type.</summary>
+        /// <summary>The game's damage of one projectile against a unit type (a copy of the chains; see the header).</summary>
         internal static int GameValue(SiegeProjectileType projectile, eChimps target)
         {
             if (target == eChimps.CHIMP_TYPE_LORD) return 50;
@@ -63,95 +80,161 @@ namespace CrusaderDETweaker.Config.DamageMatrix.SiegeProjectile
 
         internal static bool Supports(eChimps target) => (int)target > 0 && (int)target < Types;
 
-        internal static int Get(SiegeProjectileType projectile, eChimps target)
-        {
-            EnsureTables();
-            return Tables[Index(projectile, target)];
-        }
+        /// <summary>The configured cell, -1 = the game's chain.</summary>
+        internal static int Get(SiegeProjectileType projectile, eChimps target) =>
+            Supports(target) ? Desired[Index(projectile, target)] : Unset;
 
+        /// <summary>
+        /// Sets a cell; reaches the game's code at the next UnitPatches.Commit. -1, and the game's own value, leave the
+        /// game's chain in charge of that cell.
+        /// </summary>
         internal static void Set(SiegeProjectileType projectile, eChimps target, int damage)
         {
             if (!Supports(target)) return;
-            EnsureTables();
-            if (damage != GameValue(projectile, target) && !Install()) return;
-            Tables[Index(projectile, target)] = damage;
-            if (_table != 0) Marshal.WriteInt32((IntPtr)(_table + 4 * Index(projectile, target)), damage);
+            Desired[Index(projectile, target)] = Cell(projectile, target, damage);
         }
 
-        private static int Index(SiegeProjectileType projectile, eChimps target) => (int)projectile * Types + (int)target;
+        /// <summary>The table cell for a CSV value: -1 (the game's chain) for -1 and for the game's own value.</summary>
+        internal static int Cell(SiegeProjectileType projectile, eChimps target, int damage) =>
+            damage < 0 || damage == GameValue(projectile, target) ? Unset : damage;
 
-        private static void EnsureTables()
+        internal static int Index(SiegeProjectileType projectile, eChimps target) => (int)projectile * Types + (int)target;
+
+        private static bool AnySet() => Array.Exists(Desired, v => v >= 0);
+
+        private static bool CanInstall(bool claim, out string problem)
         {
-            if (_initialised) return;
-            foreach (SiegeProjectileType projectile in Enum.GetValues(typeof(SiegeProjectileType)))
-                for (int type = 0; type < Types; type++)
-                    Tables[(int)projectile * Types + type] = GameValue(projectile, (eChimps)type);
-            _initialised = true;
-        }
-
-        private static bool Install()
-        {
-            if (_table != 0) return true;
-            if (_refused) return false;
-            byte[] original = NativeCode.Hex(HookBytes);
-            string problem;
-            if (!NativeCode.Verify(HookRva, original, out problem) ||
-                !NativeCode.Verify(OtherKindsRva, NativeCode.Hex("66 41 83 FF 14"), out problem) ||
-                !NativeCode.Verify(StoneDoneRva, NativeCode.Hex("83 05"), out problem))
+            problem = null;
+            if (_installed) return true;
+            if (_refused != null) { problem = _refused; return false; }
+            byte[] hook = NativeCode.Hex(HookBytes), below = NativeCode.Hex(BelowBytes), above = NativeCode.Hex(AboveBytes);
+            if (!NativeCode.Verify(HookRva, hook, out problem) || !NativeCode.Verify(BelowRva, below, out problem) ||
+                !NativeCode.Verify(AboveRva, above, out problem)) return false;
+            if (!_claimed && claim)
             {
-                Plugin.Logger.LogWarning($"[SiegeProjectileDamage] Not applied: {problem}.");
-                _refused = true;
-                return false;
+                if (!NativeCode.Claim("SiegeProjectileDamage", new[]
+                    {
+                        new NativeCode.Span(HookRva, hook, false),
+                        new NativeCode.Span(BelowRva, below, true),
+                        new NativeCode.Span(AboveRva, above, true)
+                    }, out problem))
+                {
+                    _refused = problem;
+                    return false;
+                }
+                _claimed = true;
             }
-            if (!NativeCode.Claim("SiegeProjectileDamage", new[] { (HookRva, original.Length) }))
-            {
-                _refused = true;
-                return false;
-            }
-
-            long table = NativeCode.Allocate(4 * Tables.Length);
-            long counter = NativeCode.Allocate(4);
-            Marshal.Copy(Tables, 0, (IntPtr)table, Tables.Length);
-            StubAssembler stub = BuildStub(table, counter, NativeCode.Address(0));
-            long origin = NativeCode.Allocate(stub.Length);
-            byte[] code = stub.Build(origin);
-            Marshal.Copy(code, 0, (IntPtr)origin, code.Length);
-            NativeCode.Redirect(HookRva, original.Length, origin);
-            _table = table;
-            _counter = counter;
-            Plugin.Logger.LogInfo($"[SiegeProjectileDamage] Projectile damage hooked at RVA 0x{HookRva:X}.");
             return true;
         }
 
-        /// <summary>The tables lie one after another in SiegeProjectileType order.</summary>
-        internal static StubAssembler BuildStub(long table, long counter, long module)
+        /// <summary>UnitPatches.Commit only: table, then install or remove the hook.</summary>
+        internal static void Commit(string reason)
         {
-            const string jnz = "0F 85", ja = "0F 87", jmp = "E9";
-            long mangonel = table + 4 * Types * (int)SiegeProjectileType.Mangonel;
-            long catapult = table + 4 * Types * (int)SiegeProjectileType.Catapult;
-            long trebuchet = table + 4 * Types * (int)SiegeProjectileType.Trebuchet;
+            bool any = AnySet();
+            if (!any && !_installed) { Array.Copy(Desired, Committed, Desired.Length); return; }   // default CSV: nothing read or written
+            if (any && !_installed)
+            {
+                if (!CanInstall(true, out string problem))
+                {
+                    WarnOnce($"[SiegeProjectileDamage] Not applied: {problem}.");
+                    return;
+                }
+                if (_stub == 0)
+                {
+                    _table = NativeCode.AllocateData(4 * Desired.Length);
+                    _stub = NativeCode.PlaceStub(BuildStub(_table, NativeCode.Address(BelowRva), NativeCode.Address(AboveRva)));
+                }
+                WriteTable();
+                NativeCode.WriteCode(HookRva, NativeCode.JumpTo(HookRva, 9, _stub));
+                _installed = true;
+                Plugin.Logger.LogInfo($"[SiegeProjectileDamage] {reason}: projectile damage hooked at RVA 0x{HookRva:X} ({Describe()}).");
+            }
+            else if (any)
+            {
+                bool changed = !SameTable();
+                WriteTable();
+                if (changed) Plugin.Logger.LogInfo($"[SiegeProjectileDamage] {reason}: {Describe()}.");
+            }
+            else
+            {
+                NativeCode.WriteCode(HookRva, NativeCode.Hex(HookBytes));
+                _installed = false;
+                WriteTable();
+                Plugin.Logger.LogInfo($"[SiegeProjectileDamage] {reason}: no cell set any more, the game's code is back at RVA 0x{HookRva:X}.");
+            }
+        }
+
+        private static void WriteTable()
+        {
+            for (int i = 0; i < Desired.Length; i++)
+            {
+                if (_table != 0) Marshal.WriteInt32((IntPtr)(_table + 4 * i), Desired[i]);
+                Committed[i] = Desired[i];
+            }
+        }
+
+        private static bool SameTable()
+        {
+            for (int i = 0; i < Desired.Length; i++)
+                if (Committed[i] != Desired[i]) return false;
+            return true;
+        }
+
+        private static string Describe()
+        {
+            int set = 0;
+            foreach (int v in Desired) if (v >= 0) set++;
+            return $"{set} cells set, the rest the game's";
+        }
+
+        private static readonly HashSet<string> Warned = new HashSet<string>();
+
+        private static void WarnOnce(string text)
+        {
+            if (Warned.Add(text)) Plugin.Logger.LogWarning(text);
+        }
+
+        internal static bool InSync()
+        {
+            bool any = AnySet();
+            if (!any) return !_installed;
+            if (!_installed) return !CanInstall(false, out _);
+            return SameTable();
+        }
+
+        internal static void CollectRefusals(List<string> refusals)
+        {
+            if (_installed || !AnySet()) return;
+            if (!CanInstall(false, out string problem)) refusals.Add($"siege projectile damage ({problem})");
+        }
+
+        /// <summary>
+        /// Rows of <see cref="Types"/> cells one after another in SiegeProjectileType order (Mangonel, Catapult, Trebuchet).
+        /// rax and rcx are saved; flags come from the replaced compare at the end.
+        /// </summary>
+        internal static StubAssembler BuildStub(long table, long below, long above)
+        {
+            const string je = "0F 84", jne = "0F 85", js = "0F 88", ja = "0F 87";
+            string row = BitConverter.ToString(BitConverter.GetBytes(4 * Types)).Replace("-", " ");
             return new StubAssembler()
-                .Rel("FF 05", counter)                       // inc dword [counter]
-                .Bytes("41 83 F8 58").Jump(ja, "game")       // cmp r8d, 88
-                .Bytes("51 50 44 89 C0")                     // push rcx; push rax; mov eax, r8d
-                .Bytes("66 41 83 FF 04").Jump(jnz, "trebuchet")
-                .Rel("48 8D 0D", mangonel).Bytes("8B 1C 81 58 59")   // ebx = table[type]; pop rax; pop rcx
-                .Rel("E9", module + MangonelDoneRva)
-                .Label("trebuchet")
-                .Bytes("66 41 83 FF 03").Jump(jnz, "catapult")
-                .Rel("48 8D 0D", trebuchet).Jump(jmp, "stone")
-                .Label("catapult")
-                .Bytes("66 41 83 FF 02").Jump(jnz, "restore")
-                .Rel("48 8D 0D", catapult)
-                .Label("stone")
-                .Bytes("8B 1C 81 58 59")
-                .Rel("E9", module + StoneDoneRva)
+                .Bytes("41 83 F8 58").Jump(ja, "done")              // cmp r8d, 88   target type
+                .Bytes("50 51")                                     // push rax; push rcx
+                .Rel("48 8D 05", table)                             // lea rax, [Mangonel row]
+                .Bytes("66 41 83 FF 04").Jump(je, "have")           // cmp r15w, 4
+                .Bytes("48 05 " + row)                              // add rax, row   (Catapult row)
+                .Bytes("66 41 83 FF 02").Jump(je, "have")           // cmp r15w, 2
+                .Bytes("48 05 " + row)                              // add rax, row   (Trebuchet row)
+                .Bytes("66 41 83 FF 03").Jump(jne, "restore")       // cmp r15w, 3
+                .Label("have")
+                .Bytes("44 89 C1 8B 0C 88")                         // mov ecx, r8d; mov ecx, [rax + rcx*4]
+                .Bytes("85 C9").Jump(js, "restore")                 // -1: the game's value stays
+                .Bytes("8B D9")                                     // mov ebx, ecx
                 .Label("restore")
-                .Bytes("58 59")
-                .Label("game")
-                .Bytes("66 41 83 FF 04")                     // the replaced compare
-                .Rel("0F 85", module + OtherKindsRva)
-                .Rel("E9", module + GameMangonelRva);
+                .Bytes("59 58")                                     // pop rcx; pop rax
+                .Label("done")
+                .Bytes("41 3B DA")                                  // cmp ebx, r10d   (replaced)
+                .Rel("0F 8E", below)                                // jle 0x192D06    (replaced)
+                .Rel("E9", above);                                  // back at 0x192F87
         }
     }
 }

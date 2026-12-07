@@ -1,7 +1,11 @@
 // Config/DamageMatrix/SiegeProjectile/SiegeProjectileDamageMatrixLoader.cs
 //
-// PURPOSE: Applies CrusaderDETweaker_SiegeProjectileDamage.csv through SiegeProjectilePatch. Values of 0 or more are
-//          applied; -1 keeps the game's value.
+// PURPOSE: Applies CrusaderDETweaker_SiegeProjectileDamage.csv through SiegeProjectilePatch. Values of 0 or more that
+//          differ from the game's are applied; -1 and the game's own value leave the game's code in charge of that cell.
+//
+// IMPORTANT FOR AI AGENTS:
+// - Only the desired table changes here; the game's code follows at the next UnitPatches.Commit (launch, engine-thread
+//   map events). TemplateBaseline restores a cell to -1 (the game's chain).
 //
 using System;
 using CrusaderDETweaker.Config.DamageMatrix.Core;
