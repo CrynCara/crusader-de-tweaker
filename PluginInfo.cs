@@ -23,8 +23,9 @@ namespace CrusaderDETweaker
         // 1: 2.11.9; 2: 2.11.10 (structure damage untouched at all 1.0); 3: 2.11.14 (with APIShared the Miller's
         // GoodYieldMultiplier applies through APIShared). 2.11.3 (Engineer Speed while working) sends no value and is in
         // every version that sends one, so it needs no step of its own. 2.11.18 (no lookups of unit 10000 / unit 0) changes
-        // only log lines: the Script Extender returned CHIMP_TYPE_NULL / -1 / false for those ids before as well.
+        // only log lines: the Script Extender returned CHIMP_TYPE_NULL / -1 / false for those ids before as well. 2.11.19
+        // changes test code only.
         public const int SIMULATION_VERSION = 3;
-        public const string PLUGIN_VERSION = "2.11.18";
+        public const string PLUGIN_VERSION = "2.11.19";
     }
 }

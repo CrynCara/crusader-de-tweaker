@@ -290,7 +290,7 @@ namespace CrusaderDETweaker.Tests
                         else ContinueAfterPools(now);
                         return;
                     }
-                    if (_stage > LimitsSkirmishStart) { LimitsSkirmishTick(now); return; }
+                    if (InLimitsSkirmish) { LimitsSkirmishTick(now); return; }
                     if (_stage >= 2) KeepSimRunning();
                     if (_stage == 1)
                     {
@@ -401,7 +401,7 @@ namespace CrusaderDETweaker.Tests
                 if (_stage >= EconomyStage && _stage < LimitsStage) Note("progress: economy stage " + _stage + "; " + EconomyProgress());
                 if (_stage >= PoolsStage) Note("progress: " + PoolsProgress());
                 if (_stage == UnitIdsStage) Note($"progress: unit id step {_uStep}, hits {_uHits.Count}, building damaged {_uDamaged}");
-                else if (_stage == LimitsStage || _stage > LimitsSkirmishStart) Note($"progress: limits step {_lStep}, skirmish step {_skStep}, spearman phase {_spear}");
+                else if (_stage == LimitsStage || InLimitsSkirmish) Note($"progress: limits step {_lStep}, skirmish step {_skStep}, spearman phase {_spear}");
                 if (_stage == 2) Note($"progress: slow archer {Pos(_slowArcher)} ticks={_slowTicks}, fast archer {Pos(_fastArcher)} ticks={_fastTicks}");
                 if (_stage == 6) Note($"progress: apothecary step {_apoStep}, building {_apoId}, A {Pos(_hA)} health {SafeHealth(_hA)}, D {Pos(_hD)} health {SafeHealth(_hD)}, heals recorded {HealRecords().Count}");
                 if (_stage == 8) Note($"progress: lobby MaxCount step {_capStep}, units {CapSpawned(eChimps.CHIMP_TYPE_KNIGHT)} / {CapSpawned(eChimps.CHIMP_TYPE_MACEMAN)}");

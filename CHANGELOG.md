@@ -1,3 +1,8 @@
+2.11.19 - Self-test: the unit id stage runs its own checks (2026-12-07):
+
+       - No change to what the mod does in a game (test code only; simulation version stays 3).
+       - Fix (self-test): the full run sent the unit id stage of 2.11.18 (stage 60) to the limits skirmish code, because that code took every stage above 45. It now takes only the running limits skirmish (`InLimitsSkirmish`, 46 up to 59), so the unit id checks run before the pools stage. Found by reading the code before any rig run; 2.11.18 was built but never installed or run.
+
 2.11.18 - No more Script Extender errors for unit 10000 and unit 0 in big games (2026-12-07):
 
        - **Fix: every rock or fire that hit a building logged two Script Extender lines after loading a save** (GitLab #10 logs, 2026-10-23: 31 times `[TryGetUnitById] Tried to access unit index that was out of range: [10000/9999]` + `[GetType] Could not find unit by id: 10000`). The structure damage multipliers look up the attacker (Demolisher / Sapper) through the game's "current unit" id. That id only names the attacker inside a unit's own tick. The game's units tick (RVA 0x182B00) uses it as its loop counter, up to the unit table's high-water mark, and the projectile tick right after it (0x9F960; building hits at 0x9D3F4) runs with that end value. Loading a save sets the mark to 10000 (DLL_LoadSaveGame -> 0x7188B), one past the last of the 9999 unit slots, so the mod asked the Script Extender for unit 10000. It now looks the id up only when it names a unit slot (1-9999). The damage itself was never changed by this (no Demolisher or Sapper multiplier applies to a rock), and the number of units does not matter.
