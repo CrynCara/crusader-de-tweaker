@@ -674,6 +674,7 @@ namespace CrusaderDETweaker.Config.Sync
 
         private static Role CurrentRole()
         {
+            if (_selfTestClient) return Role.Client;
             try
             {
                 if (!GameNetworkAPI.IsNetworkedEnvironment()) return Role.None;
@@ -718,5 +719,42 @@ namespace CrusaderDETweaker.Config.Sync
                 return "unknown";
             }
         }
+
+        // ------------------------------------------------------------------
+        // Self-test (Tests/HeadlessSelfTest.UnitPatches.cs, 2.12.0): one process plays a lobby client of a pretend host,
+        // through the real receive, apply and revert paths. Never set outside the batch-mode self-test.
+        // ------------------------------------------------------------------
+
+        private static bool _selfTestClient;
+
+        /// <summary>This PC's own files as a host would pack them (self-test input for a pretend host's package).</summary>
+        internal static Dictionary<SyncFileId, byte[]> SelfTestOwnEntries() => ReadOwnEntries(out _);
+
+        /// <summary>
+        /// Self-test only: become a client whose host has sync on and sent <paramref name="package"/>. True when the
+        /// package was applied (the host's files are read from now on).
+        /// </summary>
+        internal static bool SelfTestJoinAsClient(byte[] package)
+        {
+            _selfTestClient = true;
+            _lastRole = Role.Client;
+            _clientSince = UnityEngine.Time.unscaledTime;
+            OnSyncEnabledSet(true);
+            OnHostBlobSet(package);
+            return _applied && ConfigPaths.UseHostSyncFiles;
+        }
+
+        /// <summary>Self-test only: leave the pretend lobby (the revert a real client runs when it leaves).</summary>
+        internal static void SelfTestLeave()
+        {
+            if (!_selfTestClient) return;
+            _selfTestClient = false;
+            _lastRole = Role.None;
+            LeaveClientRole(Role.None);
+            UpdateStatus();
+        }
+
+        /// <summary>The lobby tab's status line now (self-test).</summary>
+        internal static string SelfTestStatus => Lobby?.Status;
     }
 }

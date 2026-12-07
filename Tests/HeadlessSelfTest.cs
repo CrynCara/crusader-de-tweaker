@@ -264,6 +264,15 @@ namespace CrusaderDETweaker.Tests
 
                 lock (_engineLock)
                 {
+                    if (_stage == UnitPatchesStage)   // before the range checks below: 80 is above LimitsSkirmishStart
+                    {
+                        KeepSimRunning();
+                        if (SimStalled(now)) return;
+                        if (!UnitPatchesTick(now)) return;
+                        if (_only == "unitpatches") Finish();
+                        else StartEconomy(now);
+                        return;
+                    }
                     if (_stage == RecruitStage)
                     {
                         KeepSimRunning();
@@ -296,6 +305,7 @@ namespace CrusaderDETweaker.Tests
                         if (_only == "engines" || _only == "engage") { StartEngines(now); return; }   // siege engine ranges only (HeadlessSelfTest.Engines.cs)
                         if (_only == "speed") { StartEngineerSpeed(now); return; }   // Engineer walk speed only (HeadlessSelfTest.EngineerSpeed.cs)
                         if (_only == "recruit") { StartRecruit(now); return; }   // recruit gate, own hook or APIShared (HeadlessSelfTest.Recruit.cs)
+                        if (_only == "unitpatches") { StartUnitPatches(now); return; }   // structure damage, Running, siege projectiles, host sync (HeadlessSelfTest.UnitPatches.cs)
                         _stage = LimitsStage; _deadline = now + 900;   // unit limit + gameplay options first (HeadlessSelfTestLimits.cs)
                         return;
                     }
@@ -367,7 +377,7 @@ namespace CrusaderDETweaker.Tests
                         if (SimStalled(now)) return;
                         if (!EnginesTick(now)) return;
                         if (_only == "engines" || _only == "engage") Finish();
-                        else StartEconomy(now);
+                        else StartUnitPatches(now);   // then the economy stages (HeadlessSelfTest.UnitPatches.cs)
                         return;
                     }
                     if (_stage == 3)
@@ -395,6 +405,7 @@ namespace CrusaderDETweaker.Tests
                 if (_stage == 7) Note($"progress: Bedouin step {_bedStep}, heals seen {_bedEvents}, target health {SafeHealth(_bedTarget)}");
                 if (_stage == 5) Note($"progress: knight phase {_kPhase}, knight {Pos(_knight)}; " + string.Join("; ", _knightPhases.Select(KnightName).Zip(_knightPhases, (n, p) => n + ": " + p.Detail)));
                 if (_stage == EnginesStage) Note("progress: " + EnginesProgress());
+                if (_stage == UnitPatchesStage) Note($"progress: unit patches stage, refused {Refused()}");
                 if (_stage == 3) Note($"progress: range phase {_phase}, rung {_rung}, shooter {Pos(_shooter)}, target {Pos(_target)}; " +
                                       string.Join("; ", _rangePhases.Select(p => p.Name + ": " + p.Detail)));
                 Finish();
