@@ -21,6 +21,9 @@
     overall.txt, cdt-result.txt, LogOutput.log, unity.log, runner.log.
 
     -Only <stage> runs one stage (T1 -TweakerOnly): economy, pools, engines, engage, speed (2.11.3+), skirmish (2.11.14+).
+    The plugin also knows -cdt-selftest-only unitids and towers (2.11.18, GitLab #10 logs), but the shared runner does not
+    pass them yet (run_headless.ps1 -TweakerOnly ValidateSet), so they are not offered here: both run inside the full run
+    (the unit id stage after the limits stages, the tower engines inside the pools stage).
     -Quick runs only the unit limit / gameplay options stages (T1 -TweakerQuick).
     -Only recruit (2.11.13+) hands the run to tools/selftest/run_t1_recruit.ps1 (harness ba2274489): two T1 runs with CFG
     [Compatibility] GameActionHook = Auto and then = Own, Knight MaxCount 5 (Tests/HeadlessSelfTest.Recruit.cs); PASS needs
@@ -31,9 +34,9 @@
 .EXAMPLE
     .\scripts\test_headless.ps1 -Only economy -WorkLogClaim "<claim>" -DryRun
 .EXAMPLE
-    .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only skirmish -WorkLogClaim "<claim>" -Detach
+    .\scripts\test_headless.ps1 -GamePath <test copy of the game> -Only skirmish -WorkLogClaim "<claim>" -Detach
 .EXAMPLE
-    .\scripts\test_headless.ps1 -GamePath D:\SHCDE-rig\game -Only recruit -WorkLogClaim "<claim>"
+    .\scripts\test_headless.ps1 -GamePath <test copy of the game> -Only recruit -WorkLogClaim "<claim>"
 #>
 [CmdletBinding()]
 param(

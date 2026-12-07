@@ -259,6 +259,17 @@ runs on one client only when the local market spawns). `BedouinHealMultiplier = 
 - Self-test: `Tests/HeadlessSelfTest.Pools.cs` (`test_headless.ps1 -Only pools`). Durations there are counted on SE
   `GameTimeManagerAPI.OnTick`: SE's `CurrentGameTick` is `Director.getSimTickCount`, which keeps counting while the game
   skips ticks under load (no free render buffer).
+- Unit ids (2.11.18, GitLab #10 logs): SE `GetCurrentContextUnitId()` names a unit only inside that unit's own tick. The
+  units tick (0x182B00) uses the global as its loop counter up to the high-water mark (`GameUnitManager +0`), and the
+  projectile tick after it sees that end value; DLL_LoadSaveGame sets the mark to 10000 (0x7188B), one past the table,
+  so check `IsValidId` before any lookup (`StructureDamageMultiplierHandler.AttackerType`). `OnUnitCreate` Post fires
+  with `ReturnValue` 0 when the spawn failed (no free slot): every Post subscriber returns early on `unitId <= 0`.
+  Self-test: `Tests/HeadlessSelfTest.UnitIds.cs` (full run, after the limits stages; the plugin flag
+  `-cdt-selftest-only unitids` is not passed by the shared runner yet).
+- Tower engines (GitLab #10): the Mangonel / Ballista frame comes from the unit's step counter (+0x908, advanced with the
+  "stepped" flag +0x6A8 in the units tick, 0x183D1A / 0x183D2F) and a shot fires only on a stepped tick (0x15534D,
+  0x1627CF). The pools stage watches crewed engines on the ground and on Round Towers (`Tests/HeadlessSelfTest.Towers.cs`,
+  plugin flag `-cdt-selftest-only towers` for the placement alone); how the game makes a tower engine's unit is not traced [unverified].
 
 ### Engineer Speed (2.11.3; Nexus comment 179239047, GitHub #6, GitLab #28)
 

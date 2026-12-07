@@ -51,6 +51,10 @@ namespace CrusaderDETweaker.Tests
     {
         internal const int LimitConfigured = 4000;
         private const int LimitsStage = 40, LimitsSkirmishStart = 45;
+
+        /// <summary>The running limits skirmish (stage 46). Bounded above: the unit id stage (60, 2.11.18) has a higher number
+        /// and was routed here before 2.11.19.</summary>
+        private bool InLimitsSkirmish => _stage > LimitsSkirmishStart && _stage < UnitIdsStage;
         private const int LimitTicks = 60, CapSentinel = 12345, TroopWaitTicks = 1500, TroopDeliveryTicks = 450, State101Ticks = 150, ApproachState = 101;
         private const ulong PoolRva = 0x3668E34, OtherPoolRva = 0x3668E38, HumanCapRva = 0x37EF954, CapReadRva = 0xD69FB, ModeReadRva = 0x143B9B, ModeRva = 0x8574B90;
         private const int SkirmishMode = 0x63, ImprovedSpearAnim = 0x81;

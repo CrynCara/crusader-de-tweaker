@@ -76,6 +76,10 @@ namespace CrusaderDETweaker.Config.BepInEx.Systems.Handlers
                 Plugin.Logger.LogInfo(
                     $"[DBG-Health-1] {source}: unitType={unitType} unitId={unitId} multiplier={multiplier.Value}x");
 
+            // A failed spawn (no free unit slot) reports unit id 0: no unit to change.
+            if (unitId <= 0)
+                return;
+
             // Health multiplier: skip if set to 1.0 (no change)
             if (Mathf.Approximately(multiplier.Value, 1.0f))
             {
