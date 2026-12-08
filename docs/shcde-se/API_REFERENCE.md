@@ -835,7 +835,7 @@ ushort defaultHousing = Plugin.BuildingApi.GetHousingPopulationSpace(eStructs.ST
    - **Pre**: Modify parameters before game logic
    - **Post**: Read results after game logic
 
-7. **Damage Tables**: The game has multiple damage tables (melee unit-vs-unit, ranged per projectile type, Eunuch AOE, ballista, unit/building fire, Bedouin heal). Siege stones against units have no table: since 2.12.0 the mod changes the game's code for them (SiegeProjectileDamage.csv). The mod overwrites the tables at load from the CSV matrices in `DamageMatrices\` — rows = defenders, columns = attackers, values >= 0 applied, `-1` skipped.
+7. **Damage Tables**: The game has multiple damage tables (melee unit-vs-unit, ranged per projectile type, Eunuch AOE, ballista, unit/building fire, Bedouin heal). Siege stones against units have no table: since 2.12.0 the mod changes the game's code for them (SiegeProjectileDamage.csv). The mod overwrites the tables at load from the CSV matrices in `DamageMatrices\`: rows = defenders, columns = attackers, values >= 0 applied, `-1` skipped.
 
 ## Additional Resources
 

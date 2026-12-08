@@ -516,7 +516,7 @@ CHIMP_TYPE_ARCHER,2500,2500,2500,2500
 [*][b]UnitFireDamage.csv[/b] — Fire damage per unit type
 [*][b]BedouinHeal.csv[/b] — Heal amount from Bedouin healers per unit type
 [*][b]BuildingFireDamage.csv[/b] — Fire damage per building type
-[*][b]SiegeProjectileDamage.csv[/b] — damage of one Mangonel, Catapult or Trebuchet stone per target unit (columns [b]Mangonel[/b], [b]Catapult[/b], [b]Trebuchet[/b]). Generated with the game's values. A cell at the game's value or [b]-1[/b] keeps the game's own result; only other values change the game's code (see "Settings that change the game's code" above). [b]Instant kill:[/b] a value above 20000 kills the unit at once whatever the number (the game's 30000, its value for most units, does exactly that). That threshold is the game's Ballista damage to Battering Rams and Siege Towers, so changing that row of BallistaDamage.csv moves it for stones too. Ballista bolts stay in BallistaDamage.csv.
+[*][b]SiegeProjectileDamage.csv[/b]: damage of one Mangonel, Catapult or Trebuchet stone per target unit (columns [b]Mangonel[/b], [b]Catapult[/b], [b]Trebuchet[/b]). Generated with the game's values. A cell at the game's value or [b]-1[/b] keeps the game's own result; only other values change the game's code (see "Settings that change the game's code" above). [b]Instant kill:[/b] a value above 20000 kills the unit at once whatever the number (the game's 30000, its value for most units, does exactly that). That threshold is the game's Ballista damage to Battering Rams and Siege Towers, so changing that row of BallistaDamage.csv moves it for stones too. Ballista bolts stay in BallistaDamage.csv.
 [/list]
 
 [b]Note:[/b] CSV files are only generated if missing. Existing files are never overwritten — your edits are safe.
