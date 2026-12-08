@@ -651,10 +651,11 @@ namespace CrusaderDETweaker.Tests
             var gameStone = new StoneShot(); var gameBolt = new StoneShot();
             try
             {
-                // Stones fly to a world position and land on one tile (bolts follow their target). Measured
-                // (run-20261207-225035): aimed at the target's world tile, every stone ended one tile short in x. The control
-                // stone is fired with a few aim points; the first that hits is used for every stone after it.
-                foreach (var aim in new[] { (0, 0), (4, 0), (8, 0), (4, 4), (8, 8) })
+                // Stones fly to a world position and land on one tile (bolts follow their target). Measured: aimed at the
+                // target's tile corner (world = tile x 8), a stone flying in +x or +y ended one tile short on that axis
+                // (run-20261207-225035, run-20261207-225812: every -y lane hit, every +y lane missed). Aimed at the tile
+                // centre (corner + 4) it lands on the tile from either side. The control stone tries the centre first.
+                foreach (var aim in new[] { (4, 4), (4, 0), (0, 0) })
                 {
                     _upAim = aim;
                     gameStone = new StoneShot();
@@ -663,7 +664,7 @@ namespace CrusaderDETweaker.Tests
                     gameStone.Detail += $" (aim +{aim.Item1},+{aim.Item2})";
                     if (gameStone.Hit) break;
                 }
-                Note($"Siege stones aimed at the target's world tile +{_upAim.Item1},+{_upAim.Item2}");
+                Note($"Siege stones aimed at the target's tile corner +{_upAim.Item1},+{_upAim.Item2} (world units)");
                 foreach (bool _ in Fire("game Ballista bolt", Projectile.BallistaBolt, gameBolt)) yield return false;
 
                 SiegeProjectilePatch.Set(SiegeProjectileType.Mangonel, pikeman, 11);
@@ -716,7 +717,7 @@ namespace CrusaderDETweaker.Tests
             var from = units.GetCurrentWorldTilePosition(source);
             var to = units.GetCurrentWorldTilePosition(target);
             bool stone = type != Projectile.BallistaBolt;
-            int ax = stone ? to.X + _upAim.Item1 : to.X, ay = stone ? to.Y + _upAim.Item2 : to.Y;
+            int ax = stone ? (to.X & ~7) + _upAim.Item1 : to.X, ay = stone ? (to.Y & ~7) + _upAim.Item2 : to.Y;
             long id = GameProjectileManagerAPI.Instance.CreateProjectile(source, 1, from.X, from.Y, Elevation(source), ax, ay, Elevation(target), type, target);
             int start = SimTick(), hitAt = -1, flying = 0;
             string firstState = ProjectileState((int)id), lastState = firstState;
