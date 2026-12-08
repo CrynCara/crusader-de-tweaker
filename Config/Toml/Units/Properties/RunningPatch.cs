@@ -12,7 +12,9 @@
 //   - The movement tick (units tick 0x182B00, "inc dword [unit + 0x9AC]" at RVA 0x1841E6) takes a step once more than
 //     speed (+0x9A2) + run value + terrain (+0x74C) ticks passed, and then moves run value + 1 sub-steps. Running with
 //     value n is therefore n+1 sub-steps per speed+n+1 ticks.
-//   - Animation +0x660: 1 = walk, 0x81 = run.
+//   - Animation +0x660: 1 = walk, 0x81 = run. Measured on a Knight (self-test run-20261207-224025): 1 while it walks up
+//     to an attack, 0x81 while it runs; a plain move order uses 0, which the stub leaves alone (the unit moves at the run
+//     value with its usual frames).
 //
 // WHAT THIS DOES: a stub at the movement tick (6 bytes at 0x1841E6 -> jmp) rewrites the run value of configured unit
 //   types right before the game reads it at 0x184203. The register state there was read from the known build: rax = the

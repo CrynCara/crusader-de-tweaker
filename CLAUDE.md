@@ -297,7 +297,7 @@ Three features that rewrite fixed places in CrusaderDE.dll (no Script Extender A
   updates, 1..30000: 0 was raised to 1 by StructureDamageMultiplierHandler unless every multiplier is 1.0, and the game adds
   hit x 10 to the 32-bit total at 0x3665F48).
 - Units `Running` / `RunStrength` (`RunningPatch.cs`): one stub at the movement tick 0x1841E6 (`inc [rax+0x9AC]`, jump back
-  0x1841EC) sets the run value +0x916 and, for types with run frames, the animation +0x660 (1 walk, 0x81 run) EVERY tick for
+  0x1841EC) sets the run value +0x916 and, for types with run frames, the animation +0x660 (1 walk, 0x81 run; a plain move order uses 0, left alone: measured on a Knight) EVERY tick for
   configured types; holding (-1) and values above the type's highest run value (Tunneler 101/110/303) are left alone.
   RunStrength -1 = the type's own value, read at commit from the immediates the SE run-bonus settings write (Knight
   0x1496B5, Arab Horseman 0x16E7E1, Camel Lancer 0x1734B1, Heavy Camel 0x17A8A4), 1 for the rest. The game itself
