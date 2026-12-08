@@ -20,7 +20,8 @@
     Evidence: the runner's run folder (shcde-byzantine-mod\_work\selftest\run-<stamp>, or -EvidenceRoot):
     overall.txt, cdt-result.txt, LogOutput.log, unity.log, runner.log.
 
-    -Only <stage> runs one stage (T1 -TweakerOnly): economy, pools, engines, engage, speed (2.11.3+), skirmish (2.11.14+).
+    -Only <stage> runs one stage (T1 -TweakerOnly): economy, pools, engines, engage, speed (2.11.3+), skirmish (2.11.14+),
+    unitpatches (2.12.0+: structure damage, Running, siege projectile damage, host sync; Tests/HeadlessSelfTest.UnitPatches.cs).
     The plugin also knows -cdt-selftest-only unitids and towers (2.11.18, GitLab #10 logs), but the shared runner does not
     pass them yet (run_headless.ps1 -TweakerOnly ValidateSet), so they are not offered here: both run inside the full run
     (the unit id stage after the limits stages, the tower engines inside the pools stage).
@@ -41,7 +42,7 @@
 [CmdletBinding()]
 param(
     [string]$GamePath = 'C:\Program Files (x86)\Steam\steamapps\common\Stronghold Crusader Definitive Edition',
-    [ValidateSet('', 'economy', 'pools', 'engines', 'engage', 'speed', 'recruit', 'skirmish')][string]$Only = '',
+    [ValidateSet('', 'economy', 'pools', 'engines', 'engage', 'speed', 'recruit', 'skirmish', 'unitpatches')][string]$Only = '',
     [switch]$Quick,
     [ValidateRange(0, 3690)][int]$TimeoutSeconds = 0,   # 0: the runner's T1 default for the stage
     [string]$WorkLogClaim = '',
