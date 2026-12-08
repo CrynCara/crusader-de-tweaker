@@ -72,8 +72,9 @@ namespace CrusaderDETweaker.Tests
         // Building tile damage events (Pre) raised inside the stage Pikeman's own tick: damage and what it hit, in order.
         private readonly List<(int Damage, string Text)> _upHits = new List<(int, string)>();
         private const int UpMaxHits = 6, UpHitWindowTicks = 200;
-        // Tile flags (one dword per tile; 0x100 = wall), as the unit updates read them (Pikeman 0x145988).
-        private const uint TileFlagsRva = 0x898400;
+        // Tile flags: the Script Extender's logic layer (one dword per tile at tile manager + 0x898400; 0x100 = wall), as the
+        // unit updates read them (Pikeman 0x145988) and the building tile damage function 0x7EB00 does.
+        private const int WallFlag = 0x100;
 
         private void StartUnitPatches(float now)
         {
@@ -269,7 +270,7 @@ namespace CrusaderDETweaker.Tests
                 for (int x = x0; x <= x1; x++)
                 {
                     int id = tiles.GetTileId(x, y + dy);
-                    if (id > 0 && (NativeCode.ReadInt32(TileFlagsRva + (uint)id * 4) & 0x100) != 0) list.Add(id);
+                    if (id > 0 && (TileFlags(id) & WallFlag) != 0) list.Add(id);
                 }
             return list;
         }
@@ -281,9 +282,15 @@ namespace CrusaderDETweaker.Tests
             for (int x = x0; x <= x1; x++)
             {
                 int id = tiles.GetTileId(x, y);
-                parts.Add(id > 0 ? $"{x}:{id}:0x{NativeCode.ReadInt32(TileFlagsRva + (uint)id * 4):X}" : $"{x}:none");
+                parts.Add(id > 0 ? $"{x}:{id}:0x{TileFlags(id):X}" : $"{x}:none");
             }
             return string.Join(" ", parts);
+        }
+
+        private static int TileFlags(int tileId)
+        {
+            Span<int> logic = GameTileManagerAPI.Instance.GetLogicLayer();
+            return tileId > 0 && tileId < logic.Length ? logic[tileId] : 0;
         }
 
         /// <summary>A tile from x0 to x1 on row y that holds a wall of player 2 (0 = none).</summary>
@@ -314,7 +321,8 @@ namespace CrusaderDETweaker.Tests
                 lock (_upLock) hits = _upHits.ToList();
                 if (hits.Count > 0 && firstHit < 0) firstHit = SimTick();
                 // A few hits, not just the first: a hit of 0 may come before the one that does the damage.
-                if (hits.Count >= UpMaxHits || (firstHit >= 0 && SimTick() - firstHit >= UpHitWindowTicks)) break;
+                // Two hits that did damage are enough (a third would bring the Apothecary down before the control round).
+                if (hits.Count >= UpMaxHits || hits.Count(h => h.Damage > 0) >= 2 || (firstHit >= 0 && SimTick() - firstHit >= UpHitWindowTicks)) break;
                 if (firstHit < 0 && SimTick() - lastOrder >= 200)
                 {
                     // The player's order, re-given every 200 ticks (a unit may drop an order it cannot path yet). For a wall,
@@ -416,6 +424,7 @@ namespace CrusaderDETweaker.Tests
                 new RunPhase { Name = "Knight charge, game (control)", Unit = knight, Charge = true },
                 new RunPhase { Name = "Knight charge, game, RunStrength 4", Unit = knight, Strength = 4, Charge = true },
                 new RunPhase { Name = "Knight charge, never", Unit = knight, Mode = RunningPatch.Never, Charge = true },
+                new RunPhase { Name = "Knight charge, always, RunStrength -1", Unit = knight, Mode = RunningPatch.Always, Charge = true },
                 new RunPhase { Name = "Knight walk, always, RunStrength -1", Unit = knight, Mode = RunningPatch.Always },
             };
             Check("Running: nothing configured, no hook", !RunningPatch.Installed && NativeCode.Holds(RunningPatch.HookRva, NativeCode.Hex(RunningPatch.HookBytes)),
@@ -433,7 +442,7 @@ namespace CrusaderDETweaker.Tests
             }
 
             RunPhase game = phases[0], own = phases[1], four = phases[2], gameFour = phases[3], switched = phases[4];
-            RunPhase kGame = phases[5], kFour = phases[6], kNever = phases[7], kOwn = phases[8];
+            RunPhase kGame = phases[5], kFour = phases[6], kNever = phases[7], kAlways = phases[8], kOwn = phases[9];
             bool walked = phases.Take(5).All(p => p.Ticks > 0);
             Check("Running: the Swordsman walks were measured", walked, string.Join("; ", phases.Take(5).Select(p => p.Name + ": " + p.Detail)));
             if (walked)
@@ -456,8 +465,15 @@ namespace CrusaderDETweaker.Tests
                         $"{kFour.Detail}; control {kGame.Ticks} ticks");
                 Check("Running never: the charge is not faster than the game's", kNever.Ticks < 0 || kNever.Ticks >= kGame.Ticks, $"{kNever.Detail}; control {kGame.Ticks} ticks");
             }
-            Check("Running always / -1: the Knight runs with its own value 2 and its run frames (animation 0x81)",
-                kOwn.Ticks > 0 && kOwn.Seen.ContainsKey(2) && !kOwn.Seen.ContainsKey(1) && kOwn.Animations > 0, kOwn.Detail);
+            // +0x660 (measured, run-20261207-224025): 1 while a knight walks up to attack, 0x81 while it runs, 0 on a plain
+            // move order (whatever the run value). The stub switches 1 <-> 0x81 only, so the run frames are checked on the
+            // approach to an attack and the plain move checks the run value alone.
+            int Anim(RunPhase p, int v) => p.AnimationsSeen.TryGetValue(v, out int n) ? n : 0;
+            Check("Running always / -1: the Knight's approach to an attack runs with its own value 2 and the run frames (0x81, no walking 1)",
+                kAlways.Ticks > 0 && kAlways.Seen.ContainsKey(2) && !kAlways.Seen.ContainsKey(1) && Anim(kAlways, 0x81) > 0 && Anim(kAlways, 1) <= 2,
+                $"{kAlways.Detail}; control {kGame.Detail}");
+            Check("Running always / -1: a Knight on a move order runs with its own value 2, not 1",
+                kOwn.Ticks > 0 && kOwn.Seen.ContainsKey(2) && !kOwn.Seen.ContainsKey(1), kOwn.Detail);
             Check("Running: nothing configured again, the game's movement tick is back",
                 !RunningPatch.Installed && NativeCode.Holds(RunningPatch.HookRva, NativeCode.Hex(RunningPatch.HookBytes)), $"hook installed {RunningPatch.Installed}");
         }
@@ -626,9 +642,12 @@ namespace CrusaderDETweaker.Tests
             var from = units.GetCurrentWorldTilePosition(source);
             var to = units.GetCurrentWorldTilePosition(target);
             long id = GameProjectileManagerAPI.Instance.CreateProjectile(source, 1, from.X, from.Y, Elevation(source), to.X, to.Y, Elevation(target), type, target);
-            int start = SimTick(), hitAt = -1;
+            int start = SimTick(), hitAt = -1, flying = 0;
+            string firstState = ProjectileState((int)id), lastState = firstState;
             while (SimTick() - start < UpStoneTicks)
             {
+                string state = ProjectileState((int)id);
+                if (state != null) { flying = SimTick() - start; lastState = state; }
                 if (!Alive(target) || units.GetCurrentHealth(target) < s.Before)
                 {
                     if (hitAt < 0) hitAt = SimTick();
@@ -641,9 +660,18 @@ namespace CrusaderDETweaker.Tests
             s.Killed = !alive || s.After <= 0;
             s.Hit = s.Killed || s.After < s.Before;
             s.Detail = $"{type} (projectile {id}) from {from.X},{from.Y} to {to.X},{to.Y}: Pikeman health {s.Before} -> {(s.Killed ? "killed" : s.After.ToString())}" +
-                       (hitAt > 0 ? $" {hitAt - start} ticks after the shot" : $", no change within {UpStoneTicks} ticks");
+                       (hitAt > 0 ? $" {hitAt - start} ticks after the shot" : $", no change within {UpStoneTicks} ticks") +
+                       $"; projectile at the shot: {firstState ?? "gone"}; last seen after {flying} ticks: {lastState ?? "gone"}; elevations {Elevation(source)} / {(alive ? Elevation(target) : -1)}";
             if (alive) units.DeleteUnitSafe(target);
             Note($"Siege shot '{s.Name}': {s.Detail}");
+        }
+
+        /// <summary>The projectile while it is in the air (null when its slot is free or holds another type).</summary>
+        private static unsafe string ProjectileState(int id)
+        {
+            if (id <= 0 || !GameProjectileManagerAPI.Instance.TryGetProjectileById(id, out GameProjectile* g) || g->r_AliveState == AliveState.None) return null;
+            return $"{g->r_ProjectileType} {g->r_AliveState} tile {g->r_CurrentTileX},{g->r_CurrentTileY} target {g->r_TargetWorldTileX},{g->r_TargetWorldTileY} " +
+                   $"elev {g->r_SourceElevation}->{g->r_TargetElevation} dh {g->r_HeightElevationDelta} unit {g->r_TargetUnidId}";
         }
 
         private static unsafe int Elevation(int unit) =>
