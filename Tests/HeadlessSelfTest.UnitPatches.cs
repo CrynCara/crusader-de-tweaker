@@ -68,8 +68,12 @@ namespace CrusaderDETweaker.Tests
         private int _upX, _upY;
         private readonly object _upLock = new object();
         private int _upAttacker;
-        private string _upHit, _upError;
-        private int _upHitDamage = -1;
+        private string _upError;
+        // Building tile damage events (Pre) raised inside the stage Pikeman's own tick: damage and what it hit, in order.
+        private readonly List<(int Damage, string Text)> _upHits = new List<(int, string)>();
+        private const int UpMaxHits = 6, UpHitWindowTicks = 200;
+        // Tile flags (one dword per tile; 0x100 = wall), as the unit updates read them (Pikeman 0x145988).
+        private const uint TileFlagsRva = 0x898400;
 
         private void StartUnitPatches(float now)
         {
@@ -201,6 +205,12 @@ namespace CrusaderDETweaker.Tests
             {
                 if (t.Building <= 0 && t.WallTile <= 0) { Note($"SKIP structure damage on the {t.Name}: it could not be placed"); continue; }
                 if (t.Hit[0] < 0 || t.Hit[1] < 0) { Note($"SKIP structure damage on the {t.Name}: no hit (file values: {t.Seen[0]}; game values: {t.Seen[1]})"); continue; }
+                if (t.Hit[0] == 0 && t.Hit[1] == 0)
+                {
+                    // The game's own hits did no damage either: the constant does not reach this structure this way.
+                    Note($"SKIP structure damage on the {t.Name}: every hit was 0, with the file values and with the game's (file values: {t.Seen[0]}; game values: {t.Seen[1]})");
+                    continue;
+                }
                 measured++;
                 int want = file[(int)t.Kind], game = pike[(int)t.Kind].Game;
                 // The hit carries the constant (exact), or at least scales with it (the hit's own scaling, reported).
@@ -250,6 +260,32 @@ namespace CrusaderDETweaker.Tests
             return list;
         }
 
+        /// <summary>The tiles around the segment from x0 to x1 on row y whose flags mark a wall (as the unit updates test them).</summary>
+        private static List<int> WallTiles(int x0, int x1, int y)
+        {
+            var tiles = GameTileManagerAPI.Instance;
+            var list = new List<int>();
+            for (int dy = 0; dy <= 1; dy++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    int id = tiles.GetTileId(x, y + dy);
+                    if (id > 0 && (NativeCode.ReadInt32(TileFlagsRva + (uint)id * 4) & 0x100) != 0) list.Add(id);
+                }
+            return list;
+        }
+
+        private static string WallFlagsText(int x0, int x1, int y)
+        {
+            var tiles = GameTileManagerAPI.Instance;
+            var parts = new List<string>();
+            for (int x = x0; x <= x1; x++)
+            {
+                int id = tiles.GetTileId(x, y);
+                parts.Add(id > 0 ? $"{x}:{id}:0x{NativeCode.ReadInt32(TileFlagsRva + (uint)id * 4):X}" : $"{x}:none");
+            }
+            return string.Join(" ", parts);
+        }
+
         /// <summary>A tile from x0 to x1 on row y that holds a wall of player 2 (0 = none).</summary>
         private static int FindWallTile(int x0, int x1, int y)
         {
@@ -266,32 +302,50 @@ namespace CrusaderDETweaker.Tests
         private IEnumerable<bool> AttackStructure(UpTarget t, int round)
         {
             var units = GameUnitManagerAPI.Instance;
+            var buildings = GameBuildingManagerAPI.Instance;
             int pike = Spawn(eChimps.CHIMP_TYPE_PIKEMAN, t.AttackX, t.AttackY, 1);
-            lock (_upLock) { _upHit = null; _upHitDamage = -1; _upAttacker = pike; }
-            int start = SimTick(), lastOrder = int.MinValue / 2, orders = 0, tribe = 0;
-            string hit = null;
-            int damage = -1;
+            lock (_upLock) { _upHits.Clear(); _upAttacker = pike; }
+            int healthBefore = t.Building > 0 ? buildings.GetCurrentHealth(t.Building) : -1;
+            int start = SimTick(), lastOrder = int.MinValue / 2, orders = 0, tribe = 0, firstHit = -1, wallTile = t.WallTile;
+            var refused = new List<int>();
+            List<(int Damage, string Text)> hits;
             while (SimTick() - start < UpHitTicks)
             {
-                lock (_upLock) { hit = _upHit; damage = _upHitDamage; }
-                if (hit != null) break;
-                if (SimTick() - lastOrder >= 200)
+                lock (_upLock) hits = _upHits.ToList();
+                if (hits.Count > 0 && firstHit < 0) firstHit = SimTick();
+                // A few hits, not just the first: a hit of 0 may come before the one that does the damage.
+                if (hits.Count >= UpMaxHits || (firstHit >= 0 && SimTick() - firstHit >= UpHitWindowTicks)) break;
+                if (firstHit < 0 && SimTick() - lastOrder >= 200)
                 {
-                    // The player's order, re-given every 200 ticks (a unit may drop an order it cannot path yet).
+                    // The player's order, re-given every 200 ticks (a unit may drop an order it cannot path yet). For a wall,
+                    // every wall tile of the segment is tried until the game takes the order.
                     tribe = UnitTribe(pike);
-                    bool ok = tribe > 0 && (t.Kind == StructureDamagePatch.Kind.Wall
-                        ? GameTribeManagerAPI.Instance.AttackWall(tribe, t.WallTile)
-                        : GameTribeManagerAPI.Instance.AttackBuilding(tribe, t.Building));
+                    bool ok = false;
+                    if (tribe > 0 && t.Kind == StructureDamagePatch.Kind.Wall)
+                    {
+                        foreach (int tile in WallTiles(t.X, t.X + 6, t.Y))
+                        {
+                            if (GameTribeManagerAPI.Instance.AttackWall(tribe, tile)) { ok = true; wallTile = tile; break; }
+                            if (!refused.Contains(tile)) refused.Add(tile);
+                        }
+                    }
+                    else if (tribe > 0) ok = GameTribeManagerAPI.Instance.AttackBuilding(tribe, t.Building);
                     if (ok) orders++;
                     lastOrder = SimTick();
                 }
                 yield return false;
             }
-            lock (_upLock) _upAttacker = 0;
-            t.Hit[round] = hit != null ? damage : -1;
-            t.Seen[round] = hit != null
-                ? $"{hit} after {SimTick() - start} ticks"
-                : $"no hit within {UpHitTicks} ticks (tribe {tribe}, attack orders accepted {orders}, Pikeman at {Pos(pike)})";
+            lock (_upLock) { _upAttacker = 0; hits = _upHits.ToList(); }
+            int healthAfter = t.Building > 0 ? buildings.GetCurrentHealth(t.Building) : -1;
+            // The damage of the first hit that did any (all 0: 0).
+            t.Hit[round] = hits.Count == 0 ? -1 : hits.Select(h => h.Damage).FirstOrDefault(d => d > 0);
+            string health = t.Building > 0 ? $"; building health {healthBefore} -> {healthAfter}" : "";
+            t.Seen[round] = hits.Count > 0
+                ? $"{hits.Count} hit(s) from {firstHit - start} ticks: {string.Join("; ", hits.Select(h => h.Text))}{health}"
+                : $"no hit within {UpHitTicks} ticks (tribe {tribe}, attack orders accepted {orders}" +
+                  (t.Kind == StructureDamagePatch.Kind.Wall ? $", wall tiles refused {(refused.Count == 0 ? "none" : string.Join(" ", refused))}, wall tile flags {WallFlagsText(t.X, t.X + 6, t.Y)}" : "") +
+                  $", Pikeman at {Pos(pike)}){health}";
+            if (t.Kind == StructureDamagePatch.Kind.Wall && orders > 0) t.WallTile = wallTile;
             units.DeleteUnitSafe(pike);
             Note($"Structure damage, {(round == 0 ? "Units file values" : "game values")}, {t.Name}: {t.Seen[round]}");
         }
@@ -310,9 +364,8 @@ namespace CrusaderDETweaker.Tests
                     info.Value.IsGatehouse ? "gatehouse" : info.Value.IsCivilStructure ? "civil building" : info.Value.StructureType.ToString();
                 lock (_upLock)
                 {
-                    if (_upHit != null) return;
-                    _upHitDamage = damage;
-                    _upHit = $"hit {damage} on a {kind} (tile {tileId}, building {building})";
+                    if (_upHits.Count >= UpMaxHits) return;
+                    _upHits.Add((damage, $"hit {damage} on a {kind} (tile {tileId}, building {building}, tick {SimTick()})"));
                 }
             }
             catch (Exception ex) { lock (_upLock) _upError = ex.GetType().Name + ": " + ex.Message; }
@@ -346,6 +399,7 @@ namespace CrusaderDETweaker.Tests
             internal readonly SortedDictionary<int, int> Seen = new SortedDictionary<int, int>();
             internal readonly SortedDictionary<int, int> AfterSwitch = new SortedDictionary<int, int>();
             internal readonly SortedDictionary<int, int> NextWalk = new SortedDictionary<int, int>();
+            internal readonly SortedDictionary<int, int> AnimationsSeen = new SortedDictionary<int, int>();   // +0x660 value x samples
         }
 
         private IEnumerable<bool> RunningPart()
@@ -445,7 +499,9 @@ namespace CrusaderDETweaker.Tests
                 int v = GU16(unit, RunValue);
                 var into = switched ? p.AfterSwitch : p.Seen;
                 into.TryGetValue(v, out int n); into[v] = n + 1;
-                if (GU32(unit, Animation) == 0x81) p.Animations++;
+                int anim = GU32(unit, Animation);
+                if (anim == 0x81) p.Animations++;
+                p.AnimationsSeen.TryGetValue(anim, out int an); p.AnimationsSeen[anim] = an + 1;
                 bool done = p.Charge ? units.GetCurrentHealth(target) < targetHp : At(unit, tx, ty);
                 if (done) { p.Ticks = SimTick() - start; break; }
                 if (p.SwitchHalfway && !switched && units.GetCurrentLocalTilePosition(unit).X - startX >= UpWalkTiles / 2)
@@ -458,7 +514,7 @@ namespace CrusaderDETweaker.Tests
                 yield return false;
             }
             p.Detail = (p.Ticks > 0 ? $"{(p.Charge ? "first hit" : "arrived")} after {p.Ticks} ticks" : $"no {(p.Charge ? "hit" : "arrival")} within {limit} ticks (at {Pos(unit)})") +
-                       $"; run values seen (value x samples): {SeenText(p.Seen)}; running animation samples {p.Animations}; hook installed {p.Installed}" +
+                       $"; run values seen (value x samples): {SeenText(p.Seen)}; running animation samples {p.Animations} (+0x660 seen: {string.Join(", ", p.AnimationsSeen.Select(kv => $"0x{kv.Key:X} x{kv.Value}"))}); hook installed {p.Installed}" +
                        (p.Charge ? $"; attack orders accepted {orders}" : "") +
                        (p.SwitchHalfway ? $"; after the switch: {SeenText(p.AfterSwitch)}" : "");
 
@@ -593,8 +649,9 @@ namespace CrusaderDETweaker.Tests
         private static unsafe int Elevation(int unit) =>
             GameUnitManagerAPI.Instance.TryGetUnitById(unit, out GameUnit* u) ? u->r_HeightElevation : 0;
 
+        /// <summary>Alive, including a unit spawned this tick (AliveState.NeedsInit until its first tick, see UnitCapHandler).</summary>
         private static unsafe bool Alive(int unit) =>
-            GameUnitManagerAPI.Instance.TryGetUnitById(unit, out GameUnit* u) && u->r_AliveState == AliveState.IsAlive;
+            GameUnitManagerAPI.Instance.TryGetUnitById(unit, out GameUnit* u) && (u->r_AliveState == AliveState.IsAlive || u->r_AliveState == AliveState.NeedsInit);
 
         // ===================================================
         // D. Host config sync, one process
