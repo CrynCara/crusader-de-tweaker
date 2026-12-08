@@ -306,56 +306,116 @@ namespace CrusaderDETweaker.Tests
             return 0;
         }
 
-        private IEnumerable<bool> AttackStructure(UpTarget t, int round)
+        private sealed class AttackRun
         {
-            var units = GameUnitManagerAPI.Instance;
-            var buildings = GameBuildingManagerAPI.Instance;
-            int pike = Spawn(eChimps.CHIMP_TYPE_PIKEMAN, t.AttackX, t.AttackY, 1);
+            internal readonly List<(int Damage, string Text)> Hits = new List<(int, string)>();
+            internal int FirstHit = -1, Orders, Tribe;
+            internal string Order = "none accepted";
+            internal readonly List<string> Refused = new List<string>();
+        }
+
+        /// <summary>
+        /// Gives the Pikeman the order (re-given every 200 ticks until a hit; <paramref name="order"/> returns the accepted
+        /// order's description or null) and collects its hits: up to UpMaxHits, two damaging ones, or UpHitWindowTicks after
+        /// the first.
+        /// </summary>
+        private IEnumerable<bool> AttackLoop(int pike, Func<int, AttackRun, string> order, AttackRun run)
+        {
             lock (_upLock) { _upHits.Clear(); _upAttacker = pike; }
-            int healthBefore = t.Building > 0 ? buildings.GetCurrentHealth(t.Building) : -1;
-            int start = SimTick(), lastOrder = int.MinValue / 2, orders = 0, tribe = 0, firstHit = -1, wallTile = t.WallTile;
-            var refused = new List<int>();
-            List<(int Damage, string Text)> hits;
+            int start = SimTick(), lastOrder = int.MinValue / 2;
             while (SimTick() - start < UpHitTicks)
             {
+                List<(int Damage, string Text)> hits;
                 lock (_upLock) hits = _upHits.ToList();
-                if (hits.Count > 0 && firstHit < 0) firstHit = SimTick();
-                // A few hits, not just the first: a hit of 0 may come before the one that does the damage.
-                // Two hits that did damage are enough (a third would bring the Apothecary down before the control round).
-                if (hits.Count >= UpMaxHits || hits.Count(h => h.Damage > 0) >= 2 || (firstHit >= 0 && SimTick() - firstHit >= UpHitWindowTicks)) break;
-                if (firstHit < 0 && SimTick() - lastOrder >= 200)
+                if (hits.Count > 0 && run.FirstHit < 0) run.FirstHit = SimTick() - start;
+                // A few hits, not just the first: a hit of 0 may come before the one that does the damage. Two damaging hits
+                // are enough (a third would bring the Apothecary down before the control round).
+                if (hits.Count >= UpMaxHits || hits.Count(h => h.Damage > 0) >= 2 || (run.FirstHit >= 0 && SimTick() - start - run.FirstHit >= UpHitWindowTicks)) break;
+                if (run.FirstHit < 0 && SimTick() - lastOrder >= 200)
                 {
-                    // The player's order, re-given every 200 ticks (a unit may drop an order it cannot path yet). For a wall,
-                    // every wall tile of the segment is tried until the game takes the order.
-                    tribe = UnitTribe(pike);
-                    bool ok = false;
-                    if (tribe > 0 && t.Kind == StructureDamagePatch.Kind.Wall)
-                    {
-                        foreach (int tile in WallTiles(t.X, t.X + 6, t.Y))
-                        {
-                            if (GameTribeManagerAPI.Instance.AttackWall(tribe, tile)) { ok = true; wallTile = tile; break; }
-                            if (!refused.Contains(tile)) refused.Add(tile);
-                        }
-                    }
-                    else if (tribe > 0) ok = GameTribeManagerAPI.Instance.AttackBuilding(tribe, t.Building);
-                    if (ok) orders++;
+                    // The player's order, re-given every 200 ticks (a unit may drop an order it cannot path yet).
+                    run.Tribe = UnitTribe(pike);
+                    string accepted = run.Tribe > 0 ? order(run.Tribe, run) : null;
+                    if (accepted != null) { run.Orders++; run.Order = accepted; }
                     lastOrder = SimTick();
                 }
                 yield return false;
             }
-            lock (_upLock) { _upAttacker = 0; hits = _upHits.ToList(); }
+            lock (_upLock) { _upAttacker = 0; run.Hits.AddRange(_upHits); }
+        }
+
+        private IEnumerable<bool> AttackStructure(UpTarget t, int round)
+        {
+            var units = GameUnitManagerAPI.Instance;
+            var buildings = GameBuildingManagerAPI.Instance;
+            var tribes = GameTribeManagerAPI.Instance;
+            int pike = Spawn(eChimps.CHIMP_TYPE_PIKEMAN, t.AttackX, t.AttackY, 1);
+            int healthBefore = t.Building > 0 ? buildings.GetCurrentHealth(t.Building) : -1;
+            var run = new AttackRun();
+            if (t.Kind == StructureDamagePatch.Kind.Wall)
+            {
+                // Every wall-flagged tile of the segment, each with the wall order, the wall order as a new order, and the
+                // forced attack on its position, until the game takes one.
+                foreach (bool _ in AttackLoop(pike, (tribe, r) =>
+                {
+                    foreach (int tile in WallTiles(t.X, t.X + 6, t.Y))
+                    {
+                        var pos = GameTileManagerAPI.Instance.GetTileVectorFromId(tile);
+                        if (tribes.AttackWall(tribe, tile)) return $"AttackWall tile {tile}";
+                        if (tribes.IssueTargettedCommand(tribe, TribeAICommand.AttackWallTileId, tile, 0, 1)) return $"AttackWallTileId tile {tile} (a6 1)";
+                        if (tribes.AttackTile(tribe, pos.X, pos.Y)) return $"AttackTile {pos.X},{pos.Y} (wall tile {tile})";
+                        if (!r.Refused.Contains(tile.ToString())) r.Refused.Add(tile.ToString());
+                    }
+                    return null;
+                }, run)) yield return false;
+            }
+            else
+            {
+                foreach (bool _ in AttackLoop(pike, (tribe, r) => tribes.AttackBuilding(tribe, t.Building) ? $"AttackBuilding {t.Building}" : null, run)) yield return false;
+                if (run.Hits.Count > 0 && run.Hits.All(h => h.Damage == 0))
+                {
+                    // Every hit did 0 (a gatehouse's gate tile): attack a tile of the same building without the gate bits
+                    // (0x0F000000, which the tile damage function 0x7EB00 skips at 0x7EE19) by its position.
+                    var other = BuildingTiles(t).Where(tile => (TileFlags(tile) & 0x0F000000) == 0).ToList();
+                    Note($"{t.Name}: every hit did 0 (hit tile flags {string.Join(", ", run.Hits.Select(h => h.Text).Distinct().Take(1))}; " +
+                         $"tiles of the building without gate bits: {other.Count}); trying a forced attack on one of them");
+                    foreach (int tile in other.Take(3))
+                    {
+                        var pos = GameTileManagerAPI.Instance.GetTileVectorFromId(tile);
+                        var second = new AttackRun();
+                        foreach (bool _ in AttackLoop(pike, (tribe, r) => tribes.AttackTile(tribe, pos.X, pos.Y) ? $"AttackTile {pos.X},{pos.Y} (tile {tile}, flags 0x{TileFlags(tile):X})" : null, second)) yield return false;
+                        run.Refused.Add($"{second.Order}: {second.Hits.Count} hit(s) {string.Join(" ", second.Hits.Select(h => h.Damage))}");
+                        if (second.Hits.Any(h => h.Damage > 0)) { run.Hits.Clear(); run.Hits.AddRange(second.Hits); run.Order = second.Order; run.FirstHit = second.FirstHit; break; }
+                    }
+                }
+            }
+            var hits = run.Hits;
             int healthAfter = t.Building > 0 ? buildings.GetCurrentHealth(t.Building) : -1;
             // The damage of the first hit that did any (all 0: 0).
             t.Hit[round] = hits.Count == 0 ? -1 : hits.Select(h => h.Damage).FirstOrDefault(d => d > 0);
             string health = t.Building > 0 ? $"; building health {healthBefore} -> {healthAfter}" : "";
+            string tries = run.Refused.Count == 0 ? "" : $"; also tried / refused: {string.Join(" | ", run.Refused)}";
             t.Seen[round] = hits.Count > 0
-                ? $"{hits.Count} hit(s) from {firstHit - start} ticks: {string.Join("; ", hits.Select(h => h.Text))}{health}"
-                : $"no hit within {UpHitTicks} ticks (tribe {tribe}, attack orders accepted {orders}" +
-                  (t.Kind == StructureDamagePatch.Kind.Wall ? $", wall tiles refused {(refused.Count == 0 ? "none" : string.Join(" ", refused))}, wall tile flags {WallFlagsText(t.X, t.X + 6, t.Y)}" : "") +
-                  $", Pikeman at {Pos(pike)}){health}";
-            if (t.Kind == StructureDamagePatch.Kind.Wall && orders > 0) t.WallTile = wallTile;
+                ? $"{hits.Count} hit(s) from {run.FirstHit} ticks after {run.Order}: {string.Join("; ", hits.Select(h => h.Text))}{health}{tries}"
+                : $"no hit within {UpHitTicks} ticks (tribe {run.Tribe}, orders accepted {run.Orders}, last {run.Order}" +
+                  (t.Kind == StructureDamagePatch.Kind.Wall ? $", wall tile flags {WallFlagsText(t.X, t.X + 6, t.Y)}" : "") +
+                  $", Pikeman at {Pos(pike)}){health}{tries}";
             units.DeleteUnitSafe(pike);
             Note($"Structure damage, {(round == 0 ? "Units file values" : "game values")}, {t.Name}: {t.Seen[round]}");
+        }
+
+        /// <summary>The tiles around the placement point that belong to the target building.</summary>
+        private static List<int> BuildingTiles(UpTarget t)
+        {
+            var tiles = GameTileManagerAPI.Instance;
+            var list = new List<int>();
+            for (int dy = -3; dy <= 8; dy++)
+                for (int dx = -3; dx <= 8; dx++)
+                {
+                    int id = tiles.GetTileId(t.X + dx, t.Y + dy);
+                    if (id > 0 && tiles.GetTileBuildingId(id) == t.Building) list.Add(id);
+                }
+            return list;
         }
 
         /// <summary>Building tile damage (Pre), on the simulation thread: the first hit made in the stage Pikeman's own tick.</summary>
@@ -373,7 +433,7 @@ namespace CrusaderDETweaker.Tests
                 lock (_upLock)
                 {
                     if (_upHits.Count >= UpMaxHits) return;
-                    _upHits.Add((damage, $"hit {damage} on a {kind} (tile {tileId}, building {building}, tick {SimTick()})"));
+                    _upHits.Add((damage, $"hit {damage} on a {kind} (tile {tileId} flags 0x{TileFlags(tileId):X}, building {building}, tick {SimTick()})"));
                 }
             }
             catch (Exception ex) { lock (_upLock) _upError = ex.GetType().Name + ": " + ex.Message; }
@@ -591,7 +651,19 @@ namespace CrusaderDETweaker.Tests
             var gameStone = new StoneShot(); var gameBolt = new StoneShot();
             try
             {
-                foreach (bool _ in Fire("game Catapult stone", Projectile.CatapultRocks, gameStone)) yield return false;
+                // Stones fly to a world position and land on one tile (bolts follow their target). Measured
+                // (run-20261207-225035): aimed at the target's world tile, every stone ended one tile short in x. The control
+                // stone is fired with a few aim points; the first that hits is used for every stone after it.
+                foreach (var aim in new[] { (0, 0), (4, 0), (8, 0), (4, 4), (8, 8) })
+                {
+                    _upAim = aim;
+                    gameStone = new StoneShot();
+                    shots.RemoveAll(s => s.Name == "game Catapult stone");
+                    foreach (bool _ in Fire("game Catapult stone", Projectile.CatapultRocks, gameStone)) yield return false;
+                    gameStone.Detail += $" (aim +{aim.Item1},+{aim.Item2})";
+                    if (gameStone.Hit) break;
+                }
+                Note($"Siege stones aimed at the target's world tile +{_upAim.Item1},+{_upAim.Item2}");
                 foreach (bool _ in Fire("game Ballista bolt", Projectile.BallistaBolt, gameBolt)) yield return false;
 
                 SiegeProjectilePatch.Set(SiegeProjectileType.Mangonel, pikeman, 11);
@@ -633,6 +705,8 @@ namespace CrusaderDETweaker.Tests
                 $"hook installed {SiegeProjectilePatch.Installed}");
         }
 
+        private (int, int) _upAim;
+
         private IEnumerable<bool> ShootAt(int source, Projectile type, int x, int y, StoneShot s)
         {
             var units = GameUnitManagerAPI.Instance;
@@ -641,7 +715,9 @@ namespace CrusaderDETweaker.Tests
             s.Before = units.GetCurrentHealth(target);
             var from = units.GetCurrentWorldTilePosition(source);
             var to = units.GetCurrentWorldTilePosition(target);
-            long id = GameProjectileManagerAPI.Instance.CreateProjectile(source, 1, from.X, from.Y, Elevation(source), to.X, to.Y, Elevation(target), type, target);
+            bool stone = type != Projectile.BallistaBolt;
+            int ax = stone ? to.X + _upAim.Item1 : to.X, ay = stone ? to.Y + _upAim.Item2 : to.Y;
+            long id = GameProjectileManagerAPI.Instance.CreateProjectile(source, 1, from.X, from.Y, Elevation(source), ax, ay, Elevation(target), type, target);
             int start = SimTick(), hitAt = -1, flying = 0;
             string firstState = ProjectileState((int)id), lastState = firstState;
             while (SimTick() - start < UpStoneTicks)
